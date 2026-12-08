@@ -100,13 +100,13 @@ class RentalOrderService
                     // pada periode yang saling bertumpang tindih.
                     $booked = DB::table('order_rentals as r')
                         ->join('orders as o', 'o.id', '=', 'r.order_id')
-                        ->where('r.inventory_item_id', $itemId)
+                        ->where('r.item_id', $itemId)
                         ->whereIn('o.status', [
                             'pending_verification',
                             'approved'
                         ])
-                        ->where('r.rental_start_date', '<=', $endDate)
-                        ->where('r.rental_end_date', '>=', $startDate)
+                        ->where('r.start_date', '<=', $endDate)
+                        ->where('r.end_date', '>=', $startDate)
                         ->sum('r.quantity');
 
                     $available = (int) $item->stock_quantity - (int) $booked;
@@ -124,13 +124,13 @@ class RentalOrderService
                     $rentalsTotal += $subtotal;
 
                     $rentalRows[] = [
-                        'inventory_item_id' => $itemId,
-                        'rental_start_date' => $startDate,
-                        'rental_end_date' => $endDate,
+                        'item_id' => $itemId,
+                        'item_name_snapshot' => $item->name,
+                        'price_at_order' => $price,
+                        'start_date' => $startDate,
+                        'end_date' => $endDate,
                         'quantity' => $quantity,
-                        'rental_price' => $price,
                         'subtotal' => $subtotal,
-                        'created_at' => now(),
                     ];
                 }
 

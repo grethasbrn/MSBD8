@@ -79,7 +79,7 @@
                     @foreach ($order->rentals as $rental)
                         <div class="biaya-row">
                             <span>Nama barang</span>
-                            <span>{{ $rental->inventoryItem?->name ?? '-' }}</span>
+                            <span>{{ $rental->item_name_snapshot ?? $rental->inventoryItem?->name ?? '-' }}</span>
                         </div>
 
                         <div class="biaya-row">
@@ -89,12 +89,12 @@
 
                         <div class="biaya-row">
                             <span>Tanggal mulai</span>
-                            <span>{{ $rental->rental_start_date->format('d-m-Y') }}</span>
+                            <span>{{ $rental->start_date?->format('d-m-Y') }}</span>
                         </div>
 
                         <div class="biaya-row">
                             <span>Tanggal selesai</span>
-                            <span>{{ $rental->rental_end_date->format('d-m-Y') }}</span>
+                            <span>{{ $rental->end_date?->format('d-m-Y') }}</span>
                         </div>
 
                         <div class="biaya-row">
@@ -104,7 +104,7 @@
 
                         <div class="biaya-row">
                             <span>Harga per hari</span>
-                            <span>{{ \App\Support\Label::rupiah($rental->rental_price) }}</span>
+                            <span>{{ \App\Support\Label::rupiah($rental->price_at_order) }}</span>
                         </div>
 
                         <div class="biaya-row total">
@@ -212,6 +212,19 @@
                     </div>
                     <button type="submit" class="btn-submit">Kirim Bukti Pelunasan</button>
                 </form>
+            @endif
+
+            @if ($order->status === 'pending_verification')
+                <div class="ringkasan-box" style="margin-top:20px">
+                    <h4>Batalkan Pesanan</h4>
+                    <p>Pesanan yang masih menunggu verifikasi DP dapat dibatalkan. Jelaskan alasan pembatalan.</p>
+                    <form method="POST" action="{{ route('pesanan.batalkan', $order->code) }}" onsubmit="return confirm('Yakin ingin membatalkan pesanan ini?')">
+                        @csrf
+                        <label for="alasanBatal">Alasan pembatalan</label>
+                        <textarea id="alasanBatal" name="reason" rows="3" maxlength="500" minlength="5" required style="width:100%;padding:10px;margin:8px 0;border:1px solid #d8c5ce;border-radius:8px">{{ old('reason') }}</textarea>
+                        <button type="submit" class="btn-submit" style="background:#a33">Batalkan Pesanan</button>
+                    </form>
+                </div>
             @endif
 
             <a href="{{ route('pesanan.index') }}" class="back-link">← Semua Pesanan Saya</a>

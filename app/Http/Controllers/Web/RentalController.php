@@ -17,11 +17,12 @@ class RentalController extends Controller
         $items = DB::table('inventory_items')
             ->where('stock_quantity', '>', 0)
             ->where('rental_price', '>', 0)
+            ->whereNotIn('status', ['rusak', 'hilang'])
             ->orderBy('category')
             ->orderBy('name')
             ->get();
 
-        return view('rental.form', compact('items'));
+        return view('rental.rental', compact('items'));
     }
 
     public function store(
@@ -57,7 +58,7 @@ class RentalController extends Controller
             ],
             'payment_method' => [
                 'required',
-                'string',
+                'in:transfer,qris,ewallet,tunai',
             ],
             'dp_amount' => [
                 'nullable',

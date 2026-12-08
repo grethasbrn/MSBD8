@@ -62,6 +62,32 @@ class PesananController extends Controller
         return redirect()->route('pesanan.show', ['order' => $order->code])->with('status', 'Bukti pelunasan terkirim dan menunggu verifikasi Owner.');
     }
 
+    /** Pelanggan hanya dapat membatalkan pesanan yang masih menunggu verifikasi DP. */
+    public function batalkan(Request $request, Order $order)
+    {
+        $this->milik($request, $order);
+
+        $data = $request->validate([
+            'reason' => 'required|string|min:5|max:500',
+        ]);
+
+        if ($order->status !== 'pending_verification') {
+            return back()->withErrors([
+                'cancel' => 'Pesanan hanya dapat dibatalkan sendiri selama masih menunggu verifikasi DP. Hubungi Owner untuk bantuan lebih lanjut.',
+            ]);
+        }
+
+        $this->terjemahkan(fn () => $this->orders->cancel(
+            $order,
+            $request->user(),
+            $data['reason']
+        ));
+
+        return redirect()
+            ->route('pesanan.show', ['order' => $order->code])
+            ->with('status', 'Pesanan berhasil dibatalkan.');
+    }
+
     private function validasiBukti(Request $request): array
     {
         return $request->validate([
