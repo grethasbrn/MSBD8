@@ -30,6 +30,12 @@ class HonorariumController extends Controller
 
     public function cairkan(Order $order): RedirectResponse
     {
+        if ($order->status !== 'completed') {
+            throw ValidationException::withMessages([
+                'honorarium' => 'Acara harus diselesaikan oleh Korlap sebelum honorarium dapat dicairkan.'
+            ]);
+        }
+
         $tanggalAcara = \Carbon\Carbon::parse($order->event_date)->startOfDay();
         if (now('Asia/Jakarta')->startOfDay()->lt($tanggalAcara)) {
             throw ValidationException::withMessages([

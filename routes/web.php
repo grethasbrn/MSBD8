@@ -12,6 +12,7 @@ use App\Http\Controllers\Web\LaporanController;
 use App\Http\Controllers\Web\OwnerPesananController;
 use App\Http\Middleware\EnsureWebRole;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Web\RentalController;
 
 
 /* ---------- Halaman publik ---------- */
@@ -39,11 +40,15 @@ Route::middleware(EnsureWebRole::class . ':customer')->group(function () {
     Route::get('/pesanan/{order:code}', [PesananController::class, 'show'])->name('pesanan.show');
     Route::post('/pesanan/{order:code}/dp', [PesananController::class, 'unggahDp'])->name('pesanan.dp');
     Route::post('/pesanan/{order:code}/pelunasan', [PesananController::class, 'unggahPelunasan'])->name('pesanan.pelunasan');
+    Route::post('/pesanan/{order:code}/batalkan', [PesananController::class, 'batalkan'])->name('pesanan.batalkan');
+
+    Route::get('/rental', [RentalController::class, 'create']) ->name('rental.create');
+    Route::post('/rental', [RentalController::class, 'store']) ->name('rental.store');
 });
 
 /* ---------- Dashboard pekerja ---------- */
 foreach (['owner', 'korlap', 'helper', 'penari', 'pemusik'] as $peran) {
-    Route::get("/dashboard/{$peran}", [DashboardController::class, 'sementara'])
+    Route::get("/dashboard/{$peran}", [DashboardController::class, 'dashboard'])
         ->defaults('peran', $peran)
         ->middleware(EnsureWebRole::class . ":{$peran}")
         ->name("dashboard.{$peran}");
@@ -70,6 +75,7 @@ Route::middleware(EnsureWebRole::class . ':korlap')->prefix('korlap')->name('kor
     Route::post('/acara/{order}/tim', [DashboardController::class, 'tugaskanTim'])->name('tim.tugaskan');
     Route::delete('/tugas/{assignment}', [DashboardController::class, 'batalTugas'])->name('tim.batal');
     Route::post('/acara/{order}/presensi',[DashboardController::class, 'simpanPresensi'])->name('presensi.simpan');
+    Route::post('/acara/{order}/laporan', [DashboardController::class, 'simpanLaporanAcara'])->name('laporan.simpan');
 });
 
 foreach (['penari', 'pemusik', 'helper'] as $peran) {

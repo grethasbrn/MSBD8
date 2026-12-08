@@ -27,7 +27,7 @@ class PesananController extends Controller
     public function show(Request $request, Order $order)
     {
         $this->milik($request, $order);
-        $order->load(['package', 'addons', 'payments' => fn ($q) => $q->orderBy('id')]);
+        $order->load(['package','addons','rentals.inventoryItem','payments' => fn ($q) => $q->orderBy('id'),]);
 
         $menunggu = fn (string $jenis) => $order->payments->where('type', $jenis)->where('status', 'pending')->isNotEmpty();
 
@@ -60,6 +60,32 @@ class PesananController extends Controller
 
         $this->terjemahkan(fn () => $this->orders->uploadPelunasan($order, $request->user(), $request->file('proof'), $d['payment_method'], isset($d['amount']) ? (float) $d['amount'] : null));
         return redirect()->route('pesanan.show', ['order' => $order->code])->with('status', 'Bukti pelunasan terkirim dan menunggu verifikasi Owner.');
+    }
+
+    /** Pelanggan hanya dapat membatalkan pesanan yang masih menunggu verifikasi DP. */
+    public function batalkan(Request $request, Order $order)
+    {
+        $this->milik($request, $order);
+
+        $data = $request->validate([
+            'reason' => 'required|string|min:5|max:500',
+        ]);
+
+        if ($order->status !== 'pending_verification') {
+            return back()->withErrors([
+                'cancel' => 'Pesanan hanya dapat dibatalkan sendiri selama masih menunggu verifikasi DP. Hubungi Owner untuk bantuan lebih lanjut.',
+            ]);
+        }
+
+        $this->terjemahkan(fn () => $this->orders->cancel(
+            $order,
+            $request->user(),
+            $data['reason']
+        ));
+
+        return redirect()
+            ->route('pesanan.show', ['order' => $order->code])
+            ->with('status', 'Pesanan berhasil dibatalkan.');
     }
 
     private function validasiBukti(Request $request): array

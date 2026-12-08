@@ -1,7 +1,7 @@
 
 @extends('layouts.app')
 
-@section('title', 'Dashboard {{ $namaPeran }}')
+@section('title', 'Dashboard ' . $namaPeran)
 
 @push('styles')
 <style>
@@ -101,6 +101,30 @@
         </div>
     @endif
 
+    <div class="penari-card">
+        <h3>Ringkasan Aktivitas</h3>
+        <p class="penari-info"><strong>Jadwal mendatang:</strong> {{ $jadwalMendatang->count() }} acara</p>
+        <p class="penari-info"><strong>Presensi tercatat:</strong> {{ $jumlahHadir }} tugas</p>
+        <p class="penari-info"><strong>Menunggu presensi:</strong> {{ $jumlahBelumPresensi }} tugas</p>
+        <p class="penari-info"><strong>Total honorarium diterima:</strong> Rp{{ number_format($totalHonorDiterima, 0, ',', '.') }}</p>
+    </div>
+
+    <h2>Jadwal Acara Mendatang</h2>
+    @forelse($jadwalMendatang as $jadwal)
+        <div class="penari-card">
+            <h3>{{ $jadwal->order->code }}</h3>
+            <p class="penari-info"><strong>Tanggal:</strong> {{ $jadwal->event_date?->format('d-m-Y') ?? $jadwal->order->event_date?->format('d-m-Y') }}</p>
+            <p class="penari-info"><strong>Waktu:</strong> {{ $jadwal->order->event_time ?: '-' }}</p>
+            <p class="penari-info"><strong>Lokasi:</strong> {{ $jadwal->order->event_location ?: '-' }}</p>
+            <p class="penari-info"><strong>Paket:</strong> {{ $jadwal->order->package->name ?? 'Rental' }}</p>
+            @if($jadwal->instrument)
+                <p class="penari-info"><strong>Instrumen:</strong> {{ $jadwal->instrument }}</p>
+            @endif
+        </div>
+    @empty
+        <div class="penari-card"><p class="penari-empty">Belum ada jadwal acara mendatang.</p></div>
+    @endforelse
+
     <h2>Tawaran Tugas</h2>
 
     @forelse($tawaran as $item)
@@ -188,6 +212,11 @@
                     {{ ucfirst($item->status) }}
                 </span>
             </p>
+            @if($item->instrument)
+                <p class="penari-info"><strong>Instrumen:</strong> {{ $item->instrument }}</p>
+            @endif
+            <p class="penari-info"><strong>Presensi:</strong> {{ $item->attended_at ? 'Hadir (' . $item->attended_at->format('d-m-Y H:i') . ')' : 'Belum tercatat' }}</p>
+            <p class="penari-info"><strong>Honorarium:</strong> {{ $item->honorarium ? 'Rp' . number_format((float) $item->honorarium->amount, 0, ',', '.') . ' (sudah dicairkan)' : 'Belum dicairkan' }}</p>
         </div>
     @empty
         <div class="penari-card">
