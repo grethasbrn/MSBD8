@@ -3,8 +3,9 @@
 namespace App\Services;
 
 use App\Models\Addon;
-use App\Models\AppSetting;
+use App\Models\EventAssignment;
 use App\Models\Order;
+use App\Models\AppSetting;
 use App\Models\Payment;
 use App\Models\User;
 use App\Support\Tx;
@@ -452,6 +453,11 @@ class OrderService
     {
         return Tx::run($owner, function () use ($order, $owner) {
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            if ($order->status !== 'pending_verification') {
+                throw new DomainException(
+                    'Pesanan tidak lagi menunggu verifikasi DP.'
+                );
+            }
 
             $payment = Payment::where('order_id', $order->id)
                 ->where('type', 'dp')
@@ -485,116 +491,161 @@ class OrderService
         }, 'DP disetujui');
     }
 
-    public function rejectDp(
-        Order $order,
-        User $owner,
-        string $reason
-    ): Payment {
-        return Tx::run($owner, function () use ($order, $owner, $reason) {
-            $payment = Payment::where('order_id', $order->id)
-                ->where('type', 'dp')
-                ->where('status', 'pending')
-                ->lockForUpdate()
-                ->first();
 
-            if (!$payment) {
-                throw new DomainException(
-                    'Tidak ada bukti DP yang menunggu verifikasi.'
-                );
-            }
-
-            Payment::whereKey($payment->id)->update([
-                'status'       => 'rejected',
-                'reject_reason' => $reason,
-                'verified_by'  => $owner->id,
-                'verified_at'  => DB::raw('now()'),
-            ]);
-
-            Notifier::to(
-                $order->customer_id,
-                'Bukti DP ditolak',
-                "Pesanan {$order->code}: {$reason}. Silakan unggah ulang bukti transfer.",
-                'dp_rejected',
-                $order->id
-            );
-
-            return $payment->refresh();
-        });
-    }
-
-    public function verifyPelunasan(Payment $payment, User $owner): Payment
-    {
-        return Tx::run($owner, function () use ($payment, $owner) {
-            $payment = $this->lockPendingPelunasan($payment);
-
-            Payment::whereKey($payment->id)->update([
-                'status'      => 'verified',
-                'verified_by' => $owner->id,
-                'verified_at' => DB::raw('now()'),
-            ]);
-
-            $order = Order::findOrFail($payment->order_id);
-
-            Notifier::to(
-                $order->customer_id,
-                'Pelunasan diterima',
-                "Pembayaran pesanan {$order->code} telah dinyatakan Lunas. Terima kasih!",
-                'lunas',
-                $order->id
-            );
-
-            return $payment->refresh();
-        });
-    }
-
-    public function rejectPelunasan(
-        Payment $payment,
-        User $owner,
-        string $reason
-    ): Payment {
-        return Tx::run($owner, function () use ($payment, $owner, $reason) {
-            $payment = $this->lockPendingPelunasan($payment);
-
-            Payment::whereKey($payment->id)->update([
-                'status'       => 'rejected',
-                'reject_reason' => $reason,
-                'verified_by'  => $owner->id,
-                'verified_at'  => DB::raw('now()'),
-            ]);
-
-            $order = Order::findOrFail($payment->order_id);
-
-            Notifier::to(
-                $order->customer_id,
-                'Bukti pelunasan ditolak',
-                "Pesanan {$order->code}: {$reason}. Silakan unggah ulang.",
-                'payment_rejected',
-                $order->id
-            );
-
-            return $payment->refresh();
-        });
-    }
-
-    private function lockPendingPelunasan(Payment $payment): Payment
-    {
-        $p = Payment::whereKey($payment->id)
+public function rejectDp(
+    Order $order,
+    User $owner,
+    string $reason
+): Payment {
+    return Tx::run($owner, function () use ($order, $owner, $reason) {
+        // 1. Kunci pesanan terlebih dahulu
+        $order = Order::whereKey($order->id)
             ->lockForUpdate()
             ->firstOrFail();
 
-        if ($p->type !== 'pelunasan') {
+        // 2. Pastikan pesanan masih menunggu verifikasi DP
+        if ($order->status !== 'pending_verification') {
             throw new DomainException(
-                'Pembayaran DP diverifikasi lewat tombol Approve DP / Reject DP.'
+                'Pesanan tidak lagi menunggu verifikasi DP.'
             );
         }
 
-        if ($p->status !== 'pending') {
-            throw new DomainException('Pembayaran ini sudah diproses.');
+        // 3. Kunci pembayaran DP yang masih pending
+        $payment = Payment::where('order_id', $order->id)
+            ->where('type', 'dp')
+            ->where('status', 'pending')
+            ->lockForUpdate()
+            ->first();
+
+        if (!$payment) {
+            throw new DomainException(
+                'Tidak ada bukti DP yang menunggu verifikasi.'
+            );
         }
 
-        return $p;
+        // 4. Tolak pembayaran
+        Payment::whereKey($payment->id)->update([
+            'status'        => 'rejected',
+            'reject_reason' => $reason,
+            'verified_by'   => $owner->id,
+            'verified_at'   => DB::raw('now()'),
+        ]);
+
+        // 5. Kirim notifikasi
+        Notifier::to(
+            $order->customer_id,
+            'Bukti DP ditolak',
+            "Pesanan {$order->code}: {$reason}. Silakan unggah ulang bukti transfer.",
+            'dp_rejected',
+            $order->id
+        );
+
+        return $payment->refresh();
+    });
+}
+
+
+public function verifyPelunasan(Payment $payment, User $owner): Payment
+{
+    return Tx::run($owner, function () use ($payment, $owner) {
+        // 1. Kunci pesanan terlebih dahulu
+        $order = Order::whereKey($payment->order_id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        // 2. Pastikan pesanan masih boleh dilunasi
+        if (!in_array($order->status, ['approved', 'completed'], true)) {
+            throw new DomainException(
+                'Pesanan belum disetujui atau sudah dibatalkan.'
+            );
+        }
+
+        // 3. Baru kunci pembayaran
+        $payment = $this->lockPendingPelunasan($payment, $order->id);
+
+        Payment::whereKey($payment->id)->update([
+            'status'      => 'verified',
+            'verified_by' => $owner->id,
+            'verified_at' => DB::raw('now()'),
+        ]);
+
+        Notifier::to(
+            $order->customer_id,
+            'Pelunasan diterima',
+            "Pembayaran pesanan {$order->code} telah dinyatakan Lunas. Terima kasih!",
+            'lunas',
+            $order->id
+        );
+
+        return $payment->refresh();
+    });
+}
+
+
+
+
+public function rejectPelunasan(
+    Payment $payment,
+    User $owner,
+    string $reason
+): Payment {
+    return Tx::run($owner, function () use ($payment, $owner, $reason) {
+        // 1. Kunci pesanan terlebih dahulu
+        $order = Order::whereKey($payment->order_id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        // 2. Pastikan pesanan masih boleh diproses
+        if (!in_array($order->status, ['approved', 'completed'], true)) {
+            throw new DomainException(
+                'Pesanan belum disetujui atau sudah dibatalkan.'
+            );
+        }
+
+        // 3. Kunci pembayaran
+        $payment = $this->lockPendingPelunasan($payment, $order->id);
+
+        Payment::whereKey($payment->id)->update([
+            'status'        => 'rejected',
+            'reject_reason' => $reason,
+            'verified_by'   => $owner->id,
+            'verified_at'   => DB::raw('now()'),
+        ]);
+
+        Notifier::to(
+            $order->customer_id,
+            'Bukti pelunasan ditolak',
+            "Pesanan {$order->code}: {$reason}. Silakan unggah ulang.",
+            'payment_rejected',
+            $order->id
+        );
+
+        return $payment->refresh();
+    });
+}
+
+
+    private function lockPendingPelunasan(
+    Payment $payment,
+    int $orderId
+): Payment {
+    $p = Payment::whereKey($payment->id)
+        ->where('order_id', $orderId)
+        ->lockForUpdate()
+        ->firstOrFail();
+
+    if ($p->type !== 'pelunasan') {
+        throw new DomainException(
+            'Pembayaran DP diverifikasi lewat tombol Approve DP / Reject DP.'
+        );
     }
 
+    if ($p->status !== 'pending') {
+        throw new DomainException('Pembayaran ini sudah diproses.');
+    }
+
+    return $p;
+}
     // ------------------------------------------------------------------ pembatalan pesanan
 
     public function cancel(
@@ -648,68 +699,118 @@ class OrderService
 
     // ------------------------------------------------------------------ pencairan honor
 
-    public function disburseHonor(Order $order, User $owner): object
-    {
-        return Tx::run($owner, function () use ($order, $owner) {
-            $summary = DB::selectOne(
-                'select * from fn_cairkan_honor(?, ?)',
-                [$order->id, $owner->id]
+
+public function disburseHonor(Order $order, User $owner): object
+{
+    return Tx::run($owner, function () use ($order, $owner) {
+        $lockedOrder = Order::whereKey($order->id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if (!$lockedOrder->event_date) {
+            throw new DomainException('Tanggal acara belum tersedia.');
+        }
+
+        $tanggalAcara = \Carbon\Carbon::parse($lockedOrder->event_date)->startOfDay();
+
+        if (now('Asia/Jakarta')->startOfDay()->lt($tanggalAcara)) {
+            throw new DomainException(
+                'Honorarium hanya dapat dicairkan pada tanggal acara atau setelahnya.'
             );
+        }
 
-            $rows = DB::table('honorariums as h')
-                ->join('event_assignments as ea', 'ea.id', '=', 'h.assignment_id')
-                ->where('ea.order_id', $order->id)
-                ->select('ea.user_id', 'h.amount')
-                ->get();
+        $summary = DB::selectOne(
+            'select * from fn_cairkan_honor(?, ?)',
+            [$lockedOrder->id, $owner->id]
+        );
 
-            foreach ($rows as $r) {
-                Notifier::to(
-                    $r->user_id,
-                    'Honor dicairkan',
-                    "Honor {$this->rupiah($r->amount)} untuk acara {$order->code} sudah dicairkan.",
-                    'honor_paid',
-                    $order->id
-                );
-            }
+        $rows = DB::table('honorariums as h')
+            ->join('event_assignments as ea', 'ea.id', '=', 'h.assignment_id')
+            ->where('ea.order_id', $lockedOrder->id)
+            ->select('ea.user_id', 'h.amount')
+            ->get();
 
-            return $summary;
-        });
-    }
+        foreach ($rows as $r) {
+            Notifier::to(
+                $r->user_id,
+                'Honor dicairkan',
+                "Honor {$this->rupiah($r->amount)} untuk acara {$lockedOrder->code} sudah dicairkan.",
+                'honor_paid',
+                $lockedOrder->id
+            );
+        }
+
+        return $summary;
+    });
+}
+
 
     // ------------------------------------------------------------------ Korlap: penyelesaian acara
 
-    public function complete(
-        Order $order,
-        User $korlap,
-        string $report
-    ): Order {
-        return Tx::run($korlap, function () use ($order, $korlap, $report) {
-            $order = Order::whereKey($order->id)
-                ->lockForUpdate()
-                ->firstOrFail();
 
-            if ($order->loans()->whereNull('returned_at')->exists()) {
-                throw new DomainException(
-                    'Masih ada barang yang belum dikembalikan. Selesaikan pengecekan barang bersama Helper dulu.'
-                );
-            }
+public function complete(
+    Order $order,
+    User $korlap,
+    string $report
+): Order {
+    return Tx::run($korlap, function () use ($order, $korlap, $report) {
+        $order = Order::whereKey($order->id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
-            $order->update([
-                'status'       => 'completed',
-                'field_report' => $report,
-            ]);
-
-            Notifier::toRole(
-                'owner',
-                'Acara selesai',
-                "Korlap {$korlap->name} melaporkan acara {$order->code} selesai.",
-                'order_completed',
-                $order->id
+        if ($order->status !== 'approved') {
+            throw new DomainException(
+                'Hanya acara dengan status Approved yang dapat diselesaikan.'
             );
+        }
 
-            return $order->refresh();
-        });
-    }
+        if (!$order->event_date) {
+            throw new DomainException('Tanggal acara belum tersedia.');
+        }
+
+        $tanggalAcara = \Carbon\Carbon::parse($order->event_date)->startOfDay();
+
+        if (now('Asia/Jakarta')->startOfDay()->lt($tanggalAcara)) {
+            throw new DomainException(
+                'Acara hanya dapat diselesaikan pada tanggal acara atau setelahnya.'
+            );
+        }
+
+        $isKorlap = EventAssignment::where('order_id', $order->id)
+            ->where('user_id', $korlap->id)
+            ->where('role', 'korlap')
+            ->where('status', 'diterima')
+            ->exists();
+
+        if (!$isKorlap) {
+            throw new DomainException(
+                'Anda bukan Korlap aktif untuk acara ini.'
+            );
+        }
+
+        if ($order->loans()->whereNull('returned_at')->exists()) {
+            throw new DomainException(
+                'Masih ada barang yang belum dikembalikan. Selesaikan pengecekan barang bersama Helper dulu.'
+            );
+        }
+
+        $order->update([
+            'status'       => 'completed',
+            'field_report' => $report,
+        ]);
+
+        Notifier::toRole(
+            'owner',
+            'Acara selesai',
+            "Korlap {$korlap->name} melaporkan acara {$order->code} selesai.",
+            'order_completed',
+            $order->id
+        );
+
+        return $order->refresh();
+    });
+}
+
 
     // ------------------------------------------------------------------ ringkasan kebutuhan tim
 
