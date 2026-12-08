@@ -9,14 +9,17 @@ use App\Models\ItemLoan;
 use App\Models\EventAssignment;
 use App\Services\Notifier;
 use App\Support\Tx;
+use Carbon\Carbon;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Carbon\Carbon;
-use DomainException;
 
 class LogistikController extends Controller
 {
+    /**
+     * Daftar acara yang ditangani Helper atau Korlap.
+     */
     public function index()
     {
         $user = auth()->user();
@@ -26,19 +29,22 @@ class LogistikController extends Controller
                 ->whereIn('role', ['helper', 'korlap'])
                 ->where('status', 'diterima');
         })
-        ->whereIn('status', ['approved', 'completed'])
-        ->with('package:id,name')
-        ->orderBy('event_date')
-        ->get();
+            ->whereIn('status', ['approved', 'completed'])
+            ->with('package:id,name')
+            ->orderBy('event_date')
+            ->get();
 
         $items = InventoryItem::orderBy('name')->get();
 
         return view('dashboard.logistik', compact('orders', 'items'));
     }
 
+    /**
+     * Detail logistik suatu acara.
+     */
     public function show(Order $order)
     {
-        $this->checkTeam($order);
+        $this->checkTeam($order, auth()->id());
 
         $loans = $order->loans()
             ->with('item')
@@ -53,36 +59,103 @@ class LogistikController extends Controller
         );
     }
 
-    // PINJAM BARANG
+    /**
+     * Meminjam perlengkapan.
+     *
+     * Aturan:
+     * - Hanya Helper atau Korlap yang ditugaskan.
+     * - Pesanan harus berstatus approved.
+     * - Peminjaman dimulai H-1 acara.
+     * - Barang harus tersedia.
+     * - Barang tidak boleh memiliki peminjaman aktif lain.
+     */
     public function borrow(Request $request, Order $order)
     {
-        $this->checkTeam($order);
-
-        // Peminjaman hanya boleh mulai H-1 acara
-        $tanggalAcara = Carbon::parse($order->event_date)->startOfDay();
-        $waktuMulaiPinjam = $tanggalAcara->copy()->subDay();
-
-        if (now()->lt($waktuMulaiPinjam)) {
-            throw ValidationException::withMessages([
-                'item_ids' => 'Peminjaman perlengkapan baru dapat dilakukan mulai H-1 acara.'
-            ]);
-        }
-
         $data = $request->validate([
             'item_ids' => 'required|array|min:1',
-            'item_ids.*' => 'integer|distinct|exists:inventory_items,id',
+            'item_ids.*' => 'required|integer|distinct|exists:inventory_items,id',
         ]);
 
         try {
             Tx::run($request->user(), function () use ($data, $order, $request) {
-                foreach ($data['item_ids'] as $itemId) {
+
+                // Kunci pesanan agar status tidak berubah selama transaksi.
+                $lockedOrder = Order::whereKey($order->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $this->checkTeam(
+                    $lockedOrder,
+                    $request->user()->id
+                );
+
+                if ($lockedOrder->status !== 'approved') {
+                    throw new DomainException(
+                        'Peminjaman hanya dapat dilakukan untuk acara berstatus approved.'
+                    );
+                }
+
+                if (!$lockedOrder->event_date) {
+                    throw new DomainException(
+                        'Tanggal acara belum tersedia.'
+                    );
+                }
+
+                // Peminjaman baru boleh dimulai H-1 acara.
+                $tanggalAcara = Carbon::parse(
+                    $lockedOrder->event_date,
+                    'Asia/Jakarta'
+                )->startOfDay();
+
+                $mulaiPinjam = $tanggalAcara->copy()->subDay();
+
+                if (Carbon::now('Asia/Jakarta')->lt($mulaiPinjam)) {
+                    throw new DomainException(
+                        'Peminjaman perlengkapan baru dapat dilakukan mulai H-1 acara.'
+                    );
+                }
+
+                // Kunci seluruh barang untuk mencegah peminjaman bersamaan.
+                $items = InventoryItem::whereIn('id', $data['item_ids'])
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($items->count() !== count($data['item_ids'])) {
+                    throw new DomainException(
+                        'Sebagian barang tidak ditemukan.'
+                    );
+                }
+
+                foreach ($items as $item) {
+
+                    if ($item->status !== 'tersedia') {
+                        throw new DomainException(
+                            "Barang {$item->name} tidak tersedia. Status: {$item->status}."
+                        );
+                    }
+
+                    $sedangDipinjam = ItemLoan::where('item_id', $item->id)
+                        ->whereNull('returned_at')
+                        ->exists();
+
+                    if ($sedangDipinjam) {
+                        throw new DomainException(
+                            "Barang {$item->name} masih memiliki peminjaman aktif."
+                        );
+                    }
+                }
+
+                // Simpan peminjaman setelah semua barang lolos validasi.
+                foreach ($items as $item) {
                     ItemLoan::create([
-                        'item_id' => $itemId,
-                        'order_id' => $order->id,
+                        'item_id' => $item->id,
+                        'order_id' => $lockedOrder->id,
                         'borrowed_by' => $request->user()->id,
                     ]);
                 }
             });
+
         } catch (DomainException $e) {
             throw ValidationException::withMessages([
                 'item_ids' => $e->getMessage(),
@@ -90,24 +163,15 @@ class LogistikController extends Controller
         }
 
         return redirect()
-            ->route(auth()->user()->role . '.logistik.show', $order->id)
+            ->route($request->user()->role . '.logistik.show', $order->id)
             ->with('success', 'Peminjaman barang berhasil dicatat.');
     }
 
-    // KEMBALIKAN BARANG
+    /**
+     * Mengembalikan perlengkapan beserta kondisinya.
+     */
     public function returnItems(Request $request, Order $order)
     {
-        $this->checkTeam($order);
-
-        // Pengembalian hanya boleh pada tanggal acara atau setelahnya
-        $tanggalAcara = Carbon::parse($order->event_date)->startOfDay();
-
-        if (now()->startOfDay()->lt($tanggalAcara)) {
-            throw ValidationException::withMessages([
-                'returns' => 'Pengembalian perlengkapan baru dapat dilakukan pada tanggal acara atau setelah acara selesai.'
-            ]);
-        }
-
         $data = $request->validate([
             'returns' => 'required|array|min:1',
             'returns.*.loan_id' => 'required|integer|distinct',
@@ -117,41 +181,92 @@ class LogistikController extends Controller
 
         try {
             Tx::run($request->user(), function () use ($data, $order, $request) {
+
+                $lockedOrder = Order::whereKey($order->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $this->checkTeam(
+                    $lockedOrder,
+                    $request->user()->id
+                );
+
+                if (!$lockedOrder->event_date) {
+                    throw new DomainException(
+                        'Tanggal acara belum tersedia.'
+                    );
+                }
+
+                // Pengembalian hanya boleh pada tanggal acara atau setelahnya.
+                $tanggalAcara = Carbon::parse(
+                    $lockedOrder->event_date,
+                    'Asia/Jakarta'
+                )->startOfDay();
+
+                if (
+                    Carbon::now('Asia/Jakarta')
+                        ->startOfDay()
+                        ->lt($tanggalAcara)
+                ) {
+                    throw new DomainException(
+                        'Pengembalian perlengkapan baru dapat dilakukan pada tanggal acara atau setelahnya.'
+                    );
+                }
+
                 $problems = [];
 
-                foreach ($data['returns'] as $row) {
-                    $loan = ItemLoan::where('order_id', $order->id)
+                // Urutkan ID untuk mengurangi risiko deadlock.
+                $returns = collect($data['returns'])
+                    ->sortBy('loan_id')
+                    ->values();
+
+                foreach ($returns as $row) {
+
+                    $loan = ItemLoan::where('order_id', $lockedOrder->id)
                         ->whereNull('returned_at')
                         ->lockForUpdate()
                         ->find($row['loan_id']);
 
                     if (!$loan) {
                         throw new DomainException(
-                            "Data peminjaman #{$row['loan_id']} tidak ditemukan atau sudah dikembalikan."
+                            "Peminjaman #{$row['loan_id']} tidak ditemukan, bukan milik acara ini, atau sudah dikembalikan."
                         );
                     }
 
-                    ItemLoan::whereKey($loan->id)->update([
-                        'returned_at' => DB::raw('now()'),
+                    $loan->loadMissing('item');
+
+                    if (!$loan->item) {
+                        throw new DomainException(
+                            'Data inventaris barang tidak ditemukan.'
+                        );
+                    }
+
+                    $loan->update([
+                        'returned_at' => DB::raw('CURRENT_TIMESTAMP'),
                         'returned_by' => $request->user()->id,
                         'return_condition' => $row['condition'],
                         'notes' => $row['notes'] ?? null,
                     ]);
 
                     if ($row['condition'] !== 'baik') {
-                        $problems[] = $loan->item->name . " ({$row['condition']})";
+                        $problems[] = $loan->item->name
+                            . " ({$row['condition']})";
                     }
                 }
 
-                // Kirim notifikasi jika ada barang rusak atau hilang
-                if ($problems) {
-                    $korlapIds = EventAssignment::where('order_id', $order->id)
+                // Notifikasi untuk barang rusak atau hilang.
+                if (!empty($problems)) {
+
+                    $korlapIds = EventAssignment::where(
+                        'order_id',
+                        $lockedOrder->id
+                    )
                         ->where('role', 'korlap')
                         ->where('status', 'diterima')
                         ->pluck('user_id')
                         ->all();
 
-                    $text = "Acara {$order->code}: "
+                    $text = "Acara {$lockedOrder->code}: "
                         . implode(', ', $problems)
                         . ' dilaporkan bermasalah.';
 
@@ -160,7 +275,7 @@ class LogistikController extends Controller
                         'Barang rusak/hilang',
                         $text,
                         'item_problem',
-                        $order->id
+                        $lockedOrder->id
                     );
 
                     Notifier::to(
@@ -168,10 +283,11 @@ class LogistikController extends Controller
                         'Barang rusak/hilang',
                         $text,
                         'item_problem',
-                        $order->id
+                        $lockedOrder->id
                     );
                 }
             });
+
         } catch (DomainException $e) {
             throw ValidationException::withMessages([
                 'returns' => $e->getMessage(),
@@ -179,19 +295,26 @@ class LogistikController extends Controller
         }
 
         return redirect()
-            ->route(auth()->user()->role . '.logistik.show', $order->id)
+            ->route($request->user()->role . '.logistik.show', $order->id)
             ->with('success', 'Pengembalian barang berhasil dicatat.');
     }
 
-    // CEK APAKAH PENGGUNA TERMASUK TIM ACARA
-    private function checkTeam(Order $order): void
+    /**
+     * Memastikan pengguna adalah Helper atau Korlap
+     * yang memiliki penugasan diterima pada acara tersebut.
+     */
+    private function checkTeam(Order $order, int $userId): void
     {
-        $ok = $order->assignments()
-            ->where('user_id', auth()->id())
+        $ok = EventAssignment::where('order_id', $order->id)
+            ->where('user_id', $userId)
             ->whereIn('role', ['helper', 'korlap'])
             ->where('status', 'diterima')
             ->exists();
 
-        abort_unless($ok, 403, 'Anda tidak bertugas pada acara ini.');
+        abort_unless(
+            $ok,
+            403,
+            'Anda tidak memiliki akses logistik untuk acara ini.'
+        );
     }
 }

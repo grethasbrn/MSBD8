@@ -24,7 +24,7 @@
         </div>
 
         <div class="report-card">
-            <h3>Saldo Bersih</h3>
+            <h3>Sisa Pemasukan Setelah Honorarium</h3>
             <h2>Rp {{ number_format($saldoBersih, 0, ',', '.') }}</h2>
         </div>
     </div>

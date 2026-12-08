@@ -98,10 +98,13 @@ BEGIN
   UPDATE daily_quota SET booked_slots = booked_slots + 1 WHERE event_date = p_date;
 END $$;
 
-CREATE FUNCTION fn_quota_release(p_date date) RETURNS void
+CREATE OR REPLACE FUNCTION fn_quota_release(p_date date) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
-  UPDATE daily_quota SET booked_slots = booked_slots - 1 WHERE event_date = p_date;
+  UPDATE daily_quota
+  SET booked_slots = booked_slots - 1
+  WHERE event_date = p_date
+    AND booked_slots > 0;
 END $$;
 
 -- =====================================================================
@@ -178,7 +181,7 @@ BEGIN
 
   IF NEW.status = 'cancelled' THEN
     IF OLD.status = 'approved' THEN
-      PERFORM fn_quota_release(NEW.event_date);               -- buka lagi 1 slot (+1)
+      PERFORM fn_quota_release(OLD.event_date);               -- lepaskan 1 slot kuota
     END IF;
     UPDATE event_assignments SET status = 'dibatalkan'
      WHERE order_id = NEW.id AND status IN ('ditawarkan', 'diterima');
@@ -211,21 +214,88 @@ FOR EACH ROW EXECUTE FUNCTION trg_orders_after_insert();
 -- =====================================================================
 -- PEMBAYARAN
 -- =====================================================================
+
 CREATE FUNCTION trg_payments_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
-  o    orders%ROWTYPE;
+  o orders%ROWTYPE;
   v_dp numeric;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF OLD.status = 'verified' THEN
-      RAISE EXCEPTION 'Pembayaran yang sudah terverifikasi tidak dapat diubah';
+    -- Pembayaran yang sudah diverifikasi tidak boleh diubah.
+    IF OLD.status <> 'pending' THEN
+      RAISE EXCEPTION 'Pembayaran yang sudah diproses tidak dapat diubah lagi';
     END IF;
+
+    -- Identitas dan nominal pembayaran tidak boleh berubah.
+    IF NEW.order_id IS DISTINCT FROM OLD.order_id
+       OR NEW.type IS DISTINCT FROM OLD.type
+       OR NEW.method IS DISTINCT FROM OLD.method
+       OR NEW.amount IS DISTINCT FROM OLD.amount
+       OR NEW.proof_path IS DISTINCT FROM OLD.proof_path
+       OR NEW.received_by IS DISTINCT FROM OLD.received_by
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'Data utama pembayaran tidak dapat diubah';
+    END IF;
+
+    -- Status hanya boleh berubah dari pending ke verified/rejected.
+    IF NEW.status NOT IN ('verified', 'rejected') THEN
+      RAISE EXCEPTION 'Status pembayaran tidak valid';
+    END IF;
+
+    -- Ambil pesanan terkait.
+    SELECT * INTO o
+    FROM orders
+    WHERE id = NEW.order_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Pesanan pembayaran tidak ditemukan';
+    END IF;
+
+    -- Pembayaran yang ditolak karena pembatalan tetap diperbolehkan.
+    IF NEW.status = 'rejected'
+       AND o.status = 'cancelled' THEN
+      RETURN NEW;
+    END IF;
+
+    -- Pembayaran hanya dapat diproses pada pesanan yang sesuai.
+    IF NEW.type = 'dp' THEN
+      IF o.status <> 'pending_verification' THEN
+        RAISE EXCEPTION 'DP hanya dapat diverifikasi saat pesanan menunggu verifikasi';
+      END IF;
+
+      IF NEW.amount < o.min_dp_amount THEN
+        RAISE EXCEPTION 'Nominal DP kurang dari minimal (Rp %)', o.min_dp_amount::bigint;
+      END IF;
+    ELSE
+      IF o.status NOT IN ('approved', 'completed') THEN
+        RAISE EXCEPTION 'Pelunasan hanya dapat diproses untuk pesanan yang disetujui';
+      END IF;
+
+      SELECT COALESCE(SUM(amount), 0) INTO v_dp
+      FROM payments
+      WHERE order_id = NEW.order_id
+        AND type = 'dp'
+        AND status = 'verified';
+
+      IF NEW.amount < o.total_amount - v_dp THEN
+        RAISE EXCEPTION 'Nominal pelunasan kurang dari sisa tagihan (Rp %)',
+          (o.total_amount - v_dp)::bigint;
+      END IF;
+    END IF;
+
     RETURN NEW;
   END IF;
 
   -- INSERT
-  SELECT * INTO o FROM orders WHERE id = NEW.order_id;
+  SELECT * INTO o
+  FROM orders
+  WHERE id = NEW.order_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pesanan pembayaran tidak ditemukan';
+  END IF;
+
   IF o.status = 'cancelled' THEN
     RAISE EXCEPTION 'Pesanan sudah dibatalkan, pembayaran tidak dapat dicatat';
   END IF;
@@ -234,6 +304,7 @@ BEGIN
     IF o.status <> 'pending_verification' THEN
       RAISE EXCEPTION 'DP hanya bisa diunggah saat pesanan masih menunggu verifikasi';
     END IF;
+
     IF NEW.amount < o.min_dp_amount THEN
       RAISE EXCEPTION 'Nominal DP kurang dari minimal (Rp %)', o.min_dp_amount::bigint;
     END IF;
@@ -241,16 +312,25 @@ BEGIN
     IF o.status NOT IN ('approved', 'completed') THEN
       RAISE EXCEPTION 'Pelunasan hanya bisa dilakukan untuk pesanan yang sudah disetujui';
     END IF;
+
     SELECT COALESCE(SUM(amount), 0) INTO v_dp
-      FROM payments WHERE order_id = NEW.order_id AND type = 'dp' AND status = 'verified';
+    FROM payments
+    WHERE order_id = NEW.order_id
+      AND type = 'dp'
+      AND status = 'verified';
+
     IF NEW.amount < o.total_amount - v_dp THEN
-      RAISE EXCEPTION 'Nominal pelunasan kurang dari sisa tagihan (Rp %)', (o.total_amount - v_dp)::bigint;
+      RAISE EXCEPTION 'Nominal pelunasan kurang dari sisa tagihan (Rp %)',
+        (o.total_amount - v_dp)::bigint;
     END IF;
   END IF;
+
   RETURN NEW;
 END $$;
 
-CREATE TRIGGER trg_payments_guard BEFORE INSERT OR UPDATE ON payments
+
+CREATE TRIGGER trg_payments_guard
+BEFORE INSERT OR UPDATE ON payments
 FOR EACH ROW EXECUTE FUNCTION trg_payments_guard();
 
 -- Tandai Lunas otomatis saat total pembayaran sah >= total tagihan
