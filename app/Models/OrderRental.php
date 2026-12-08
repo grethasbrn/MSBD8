@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OrderRental extends Model
@@ -15,12 +14,11 @@ class OrderRental extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'rental_start_date' => 'date',
-        'rental_end_date' => 'date',
+        'start_date' => 'date',
+        'end_date' => 'date',
         'quantity' => 'integer',
-        'rental_price' => 'decimal:2',
+        'price_at_order' => 'decimal:2',
         'subtotal' => 'decimal:2',
-        'created_at' => 'datetime',
     ];
 
     public function order(): BelongsTo
@@ -30,6 +28,6 @@ class OrderRental extends Model
 
     public function inventoryItem(): BelongsTo
     {
-        return $this->belongsTo(InventoryItem::class);
+        return $this->belongsTo(InventoryItem::class, 'item_id');
     }
 }

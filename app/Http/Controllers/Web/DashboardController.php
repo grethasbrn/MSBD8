@@ -22,7 +22,7 @@ class DashboardController extends Controller
         private AssignmentService $assignments
     ) {}
 
-    public function sementara(string $peran)
+    public function dashboard(string $peran)
     {
         if ($peran === 'owner') {
             $hariIni = now('Asia/Jakarta')->toDateString();
@@ -70,12 +70,25 @@ class DashboardController extends Controller
                 ->orderByDesc('id')
                 ->get();
 
-            $tugasSaya = EventAssignment::with(['order.customer', 'order.package'])
+            $tugasSaya = EventAssignment::with(['order.customer', 'order.package', 'honorarium'])
                 ->where('user_id', auth()->id())
                 ->where('role', $peran)
-                ->whereIn('status', ['diterima', 'ditolak'])
+                ->whereIn('status', ['diterima', 'ditolak', 'dibatalkan'])
                 ->orderByDesc('id')
                 ->get();
+
+            $jadwalMendatang = EventAssignment::with(['order.customer', 'order.package'])
+                ->where('user_id', auth()->id())
+                ->where('role', $peran)
+                ->where('status', 'diterima')
+                ->whereHas('order', fn ($q) => $q->where('status', 'approved')->whereDate('event_date', '>=', now('Asia/Jakarta')->toDateString()))
+                ->whereDate('event_date', '>=', now('Asia/Jakarta')->toDateString())
+                ->orderBy('event_date')
+                ->get();
+
+            $totalHonorDiterima = $tugasSaya->sum(fn ($t) => (float) ($t->honorarium?->amount ?? 0));
+            $jumlahHadir = $tugasSaya->whereNotNull('attended_at')->count();
+            $jumlahBelumPresensi = $tugasSaya->where('status', 'diterima')->whereNull('attended_at')->count();
 
             $namaPeran = match ($peran) {
                 'penari' => 'Penari',
@@ -86,7 +99,11 @@ class DashboardController extends Controller
             return view('dashboard.anggota', compact(
                 'tawaran',
                 'tugasSaya',
-                'namaPeran'
+                'namaPeran',
+                'jadwalMendatang',
+                'totalHonorDiterima',
+                'jumlahHadir',
+                'jumlahBelumPresensi'
             ));
 }
     }
@@ -191,6 +208,37 @@ class DashboardController extends Controller
 
         return back()->with('status', $pesan);
     }
+
+    public function simpanLaporanAcara(Request $request, Order $order)
+    {
+        abort_unless(
+            $order->assignments()
+                ->where('user_id', $request->user()->id)
+                ->where('role', 'korlap')
+                ->where('status', 'diterima')
+                ->exists(),
+            404
+        );
+
+        $data = $request->validate([
+            'field_report' => 'required|string|min:20|max:10000',
+        ]);
+
+        if ($order->status !== 'approved') {
+            return back()->withErrors(['field_report' => 'Laporan hanya dapat diselesaikan untuk acara yang masih berstatus disetujui.']);
+        }
+
+        if (!$order->event_date || $order->event_date->isFuture()) {
+            return back()->withErrors(['field_report' => 'Acara hanya dapat diselesaikan pada tanggal acara atau setelahnya.']);
+        }
+
+        $order->field_report = $data['field_report'];
+        $order->status = 'completed';
+        $order->save();
+
+        return back()->with('status', 'Laporan acara berhasil disimpan dan status acara telah diselesaikan.');
+    }
+
     public function simpanPresensi(Request $request, Order $order)
     {
         // Pastikan yang mengakses adalah Korlap acara ini

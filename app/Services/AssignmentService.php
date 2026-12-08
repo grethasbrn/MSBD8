@@ -16,8 +16,13 @@ class AssignmentService
     {
         return Tx::run($owner, function () use ($order, $owner, $korlapId) {
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
-            if ($order->status !== 'approved') {
-                throw new DomainException('Korlap hanya bisa ditugaskan pada pesanan berstatus Approved.');
+            if ($order->status !== 'approved' || !$order->event_date) {
+                throw new DomainException('Korlap hanya bisa ditugaskan pada pesanan pertunjukan yang sudah disetujui.');
+            }
+
+            $korlap = User::whereKey($korlapId)->where('role', 'korlap')->where('is_active', true)->first();
+            if (!$korlap) {
+                throw new DomainException('Akun yang dipilih bukan Korlap aktif.');
             }
 
             $old = EventAssignment::where('order_id', $order->id)->where('role', 'korlap')
@@ -43,11 +48,47 @@ class AssignmentService
     /** Korlap menawarkan tugas ke penari / pemusik / helper. */
     public function offer(Order $order, User $korlap, int $userId, string $role, ?string $instrument): EventAssignment
     {
+        if (!in_array($role, ['penari', 'pemusik', 'helper'], true)) {
+            throw new DomainException('Role penugasan tidak valid.');
+        }
+
         return Tx::run($korlap, function () use ($order, $korlap, $userId, $role, $instrument) {
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($order->status !== 'approved' || !$order->event_date) {
+                throw new DomainException('Tim hanya dapat ditugaskan pada acara yang sudah disetujui.');
+            }
+
+            $isAssignedKorlap = EventAssignment::where('order_id', $order->id)
+                ->where('user_id', $korlap->id)
+                ->where('role', 'korlap')
+                ->where('status', 'diterima')
+                ->exists();
+            if (!$isAssignedKorlap) {
+                throw new DomainException('Anda bukan Korlap yang bertanggung jawab atas acara ini.');
+            }
+
+            $staff = User::whereKey($userId)->where('role', $role)->where('is_active', true)->first();
+            if (!$staff) {
+                throw new DomainException('Anggota yang dipilih tidak aktif atau tidak memiliki role yang sesuai.');
+            }
+
+            $alreadyAssigned = EventAssignment::where('user_id', $userId)
+                ->where('event_date', $order->event_date->toDateString())
+                ->whereIn('status', ['ditawarkan', 'diterima'])
+                ->exists();
+            if ($alreadyAssigned) {
+                throw new DomainException('Anggota tersebut sudah memiliki penugasan pada tanggal acara ini.');
+            }
+
             $a = EventAssignment::create([
-                'order_id' => $order->id, 'user_id' => $userId, 'role' => $role,
-                'instrument' => $instrument, 'status' => 'ditawarkan', 'assigned_by' => $korlap->id,
+                'order_id' => $order->id,
+                'user_id' => $userId,
+                'role' => $role,
+                'instrument' => $instrument,
+                'event_date' => $order->event_date->toDateString(),
+                'status' => 'ditawarkan',
+                'assigned_by' => $korlap->id,
             ]);
             Notifier::to($userId, 'Tawaran penugasan baru',
                 "Anda ditawari tugas sebagai {$role} pada {$order->event_date->format('d-m-Y')} di {$order->event_location}. Silakan Terima atau Tolak.", 'assignment_offer', $order->id);

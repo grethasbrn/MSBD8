@@ -227,6 +227,26 @@
         @endforelse
     </section>
 
+    {{-- LAPORAN DAN PENYELESAIAN ACARA --}}
+    <section class="panel">
+        <h3>Laporan Pelaksanaan Acara</h3>
+        @if($order->status === 'completed')
+            <p class="muted">Acara telah diselesaikan pada {{ $order->completed_at?->format('d-m-Y H:i') ?? '-' }}.</p>
+            <p style="white-space: pre-line">{{ $order->field_report ?: 'Belum ada isi laporan.' }}</p>
+        @elseif($order->event_date && $order->event_date->lte(now('Asia/Jakarta')->startOfDay()))
+            <p class="muted">Isi laporan pelaksanaan acara. Setelah disimpan, status pesanan akan berubah menjadi selesai.</p>
+            <form method="POST" action="{{ route('korlap.laporan.simpan', $order) }}">
+                @csrf
+                <label for="field_report">Laporan kegiatan (minimal 20 karakter)</label><br>
+                <textarea id="field_report" name="field_report" rows="6" required minlength="20" maxlength="10000" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:7px">{{ old('field_report', $order->field_report) }}</textarea>
+                <br><br>
+                <button class="btn" type="submit">Simpan Laporan & Selesaikan Acara</button>
+            </form>
+        @else
+            <p class="muted">Laporan dan penyelesaian acara tersedia pada tanggal acara atau setelahnya.</p>
+        @endif
+    </section>
+
     {{-- PRESENSI DIGITAL --}}
     <section class="panel">
         <h3>Presensi Digital</h3>
