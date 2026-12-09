@@ -8,9 +8,28 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class InventoryItem extends Model
 {
     public $timestamps = false;
+
     protected $guarded = [];
 
-    public function orderRentals(): HasMany { return $this->hasMany(OrderRental::class); }
+    protected $casts = [
+        'stock_quantity' => 'integer',
+        'rental_price' => 'decimal:2',
+    ];
+
+    public function orderRentals(): HasMany
+    {
+        return $this->hasMany(OrderRental::class, 'item_id');
+    }
+
+    public function rentalReturns(): HasMany
+    {
+        return $this->hasManyThrough(
+            RentalReturn::class,
+            OrderRental::class,
+            'item_id',
+            'order_rental_id',
+            'id',
+            'id'
+        );
+    }
 }
-
-

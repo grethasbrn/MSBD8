@@ -442,10 +442,9 @@ public function cancel(
         string $date,
         ?string $specialization = null
     ) {
-        if (!in_array($role, ['penari', 'pemusik', 'helper'], true)) {
+        if (!in_array($role, ['korlap', 'penari', 'pemusik', 'helper'], true)) {
             throw new DomainException('Role pencarian anggota tidak valid.');
         }
-
         return User::where('role', $role)
             ->where('is_active', true)
             ->when(

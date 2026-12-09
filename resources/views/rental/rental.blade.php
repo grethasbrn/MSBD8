@@ -54,17 +54,21 @@
                             <p>Harga: <strong>Rp{{ number_format($item->rental_price, 0, ',', '.') }}/hari</strong></p>
                             <p>Stok: {{ $item->stock_quantity }}</p>
                             <label>
-                                <input type="checkbox" name="rentals[{{ $index }}][inventory_item_id]"
+                                <input type="checkbox"
+                                    name="rentals[{{ $index }}][inventory_item_id]"
                                     value="{{ $item->id }}"
+                                    data-item-checkbox
                                     {{ old("rentals.$index.inventory_item_id") ? 'checked' : '' }}>
                                 Pilih barang ini
                             </label>
                             <label>
                                 Jumlah barang
                                 <input class="rental-input" type="number"
-                                    name="rentals[{{ $index }}][quantity]" min="1"
+                                    name="rentals[{{ $index }}][quantity]"
+                                    min="1"
                                     max="{{ $item->stock_quantity }}"
-                                    value="{{ old("rentals.$index.quantity", 1) }}">
+                                    value="{{ old("rentals.$index.quantity", 1) }}"
+                                    data-item-quantity>
                             </label>
                         </div>
                     @endforeach
@@ -89,7 +93,7 @@
             <label>Metode pembayaran
                 <select class="rental-input" name="payment_method" required>
                     <option value="">Pilih metode pembayaran</option>
-                    @foreach (['transfer' => 'Transfer Bank', 'qris' => 'QRIS', 'ewallet' => 'E-Wallet', 'tunai' => 'Tunai'] as $value => $label)
+                    @foreach (['transfer' => 'Transfer Bank', 'qris' => 'QRIS', 'ewallet' => 'E-Wallet'] as $value => $label)
                         <option value="{{ $value }}" @selected(old('payment_method') === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
@@ -99,9 +103,10 @@
                     value="{{ old('dp_amount') }}" placeholder="Kosongkan untuk menggunakan DP minimum">
             </label>
             <label>Bukti pembayaran
-                <input class="rental-input" type="file" name="proof" accept=".jpg,.jpeg,.png,.pdf" required>
+                <input class="rental-input" type="file" name="proof"
+                    accept=".jpg,.jpeg,.png,.webp,.pdf" required>
             </label>
-            <small>Format JPG, JPEG, PNG, atau PDF. Maksimal 5 MB.</small>
+            <small>Format JPG, JPEG, PNG, WEBP, atau PDF. Maksimal 5 MB.</small>
         </div>
 
         <div class="rental-section">
@@ -115,4 +120,20 @@
         </button>
     </form>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.rental-card').forEach(function (card) {
+        const checkbox = card.querySelector('[data-item-checkbox]');
+        const quantity = card.querySelector('[data-item-quantity]');
+
+        function updateQuantity() {
+            quantity.disabled = !checkbox.checked;
+            quantity.required = checkbox.checked;
+        }
+
+        checkbox.addEventListener('change', updateQuantity);
+        updateQuantity();
+    });
+});
+</script>
 @endsection

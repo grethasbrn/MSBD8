@@ -148,12 +148,50 @@ BEGIN
       END IF;
     END IF;
 
-    IF NEW.status = 'completed' THEN
-      IF NEW.event_date > fn_today_wib() THEN
-        RAISE EXCEPTION 'Acara belum berlangsung, status belum bisa diubah menjadi Completed';
-      END IF;
-      NEW.completed_at := COALESCE(NEW.completed_at, now());
+
+IF NEW.status = 'completed' THEN
+
+  -- Rental mandiri hanya bisa selesai jika seluruh unit
+  -- sudah tercatat kembali: baik, rusak, atau hilang.
+  IF NEW.package_id IS NULL AND NEW.rentals_total > 0 THEN
+
+    IF NOT EXISTS (
+      SELECT 1
+      FROM order_rentals r
+      WHERE r.order_id = NEW.id
+    ) THEN
+      RAISE EXCEPTION
+        'Pesanan rental tidak memiliki detail barang.';
     END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM order_rentals r
+      WHERE r.order_id = NEW.id
+        AND COALESCE(
+          (
+            SELECT SUM(rr.quantity)
+            FROM rental_returns rr
+            WHERE rr.order_rental_id = r.id
+          ),
+          0
+        ) <> r.quantity
+    ) THEN
+      RAISE EXCEPTION
+        'Pesanan rental belum bisa diselesaikan karena masih ada barang yang belum direkonsiliasi.';
+    END IF;
+
+  END IF;
+
+  IF NEW.event_date > fn_today_wib() THEN
+    RAISE EXCEPTION
+      'Acara belum berlangsung, status belum bisa diubah menjadi Completed';
+  END IF;
+
+  NEW.completed_at := COALESCE(NEW.completed_at, now());
+
+END IF;
+
   END IF;
 
   -- Data inti terkunci setelah pesanan disetujui
@@ -172,27 +210,47 @@ CREATE TRIGGER trg_orders_guard BEFORE UPDATE ON orders
 FOR EACH ROW EXECUTE FUNCTION trg_orders_guard();
 
 -- Efek samping setelah status berubah: kuota, penugasan, pembayaran menggantung, log
-CREATE FUNCTION trg_orders_after_status() RETURNS trigger
+CREATE OR REPLACE FUNCTION trg_orders_after_status() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW.status = 'approved' THEN
-    PERFORM fn_quota_take(NEW.event_date);                    -- kunci 1 slot
+  -- Kuota hanya berlaku untuk pesanan pertunjukan.
+  IF NEW.status = 'approved' AND NEW.package_id IS NOT NULL THEN
+    PERFORM fn_quota_take(NEW.event_date);
   END IF;
 
   IF NEW.status = 'cancelled' THEN
-    IF OLD.status = 'approved' THEN
-      PERFORM fn_quota_release(OLD.event_date);               -- lepaskan 1 slot kuota
+    -- Lepaskan kuota hanya jika pesanan pertunjukan sebelumnya disetujui.
+    IF OLD.status = 'approved' AND OLD.package_id IS NOT NULL THEN
+      PERFORM fn_quota_release(OLD.event_date);
     END IF;
-    UPDATE event_assignments SET status = 'dibatalkan'
-     WHERE order_id = NEW.id AND status IN ('ditawarkan', 'diterima');
-    UPDATE payments SET status = 'rejected', reject_reason = 'Pesanan dibatalkan'
-     WHERE order_id = NEW.id AND status = 'pending';
+
+    UPDATE event_assignments
+    SET status = 'dibatalkan'
+    WHERE order_id = NEW.id
+      AND status IN ('ditawarkan', 'diterima');
+
+    UPDATE payments
+    SET status = 'rejected',
+        reject_reason = 'Pesanan dibatalkan'
+    WHERE order_id = NEW.id
+      AND status = 'pending';
   END IF;
 
-  INSERT INTO order_status_logs (order_id, from_status, to_status, changed_by, note)
-  VALUES (NEW.id, OLD.status, NEW.status,
-          NULLIF(current_setting('app.user_id', true), '')::bigint,
-          NULLIF(current_setting('app.note', true), ''));
+  INSERT INTO order_status_logs (
+    order_id,
+    from_status,
+    to_status,
+    changed_by,
+    note
+  )
+  VALUES (
+    NEW.id,
+    OLD.status,
+    NEW.status,
+    NULLIF(current_setting('app.user_id', true), '')::bigint,
+    NULLIF(current_setting('app.note', true), '')
+  );
+
   RETURN NEW;
 END $$;
 

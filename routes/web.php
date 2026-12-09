@@ -13,7 +13,7 @@ use App\Http\Controllers\Web\OwnerPesananController;
 use App\Http\Middleware\EnsureWebRole;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Web\RentalController;
-
+use App\Http\Controllers\Web\RentalReturnController;
 
 /* ---------- Halaman publik ---------- */
 Route::get('/', [BerandaController::class, 'index'])->name('beranda');
@@ -56,6 +56,10 @@ foreach (['owner', 'korlap', 'helper', 'penari', 'pemusik'] as $peran) {
 
 Route::middleware(EnsureWebRole::class . ':owner')->prefix('owner')->name('owner.')->group(function () {
     Route::get('/pesanan', [DashboardController::class, 'ownerPesanan'])->name('pesanan.index');
+    Route::post(
+        '/pesanan/{order}/rental-returns',
+        [RentalReturnController::class, 'store']
+    )->name('rental-returns.store');
     Route::get('/pesanan/buat', [OwnerPesananController::class, 'create']) ->name('pesanan.create');
     Route::post('/pesanan', [OwnerPesananController::class, 'store']) ->name('pesanan.store');
     Route::get('/pesanan/{order}', [DashboardController::class, 'ownerDetail'])->name('pesanan.show');
@@ -71,6 +75,8 @@ Route::middleware(EnsureWebRole::class . ':owner')->prefix('owner')->name('owner
 
 
 Route::middleware(EnsureWebRole::class . ':korlap')->prefix('korlap')->name('korlap.')->group(function () {
+    Route::post('/acara/{order}/pelunasan-tunai', [DashboardController::class, 'catatPelunasanTunai'])
+    ->name('pelunasan.tunai');
     Route::get('/acara/{order}', [DashboardController::class, 'detailKorlap'])->name('acara.show');
     Route::post('/acara/{order}/tim', [DashboardController::class, 'tugaskanTim'])->name('tim.tugaskan');
     Route::delete('/tugas/{assignment}', [DashboardController::class, 'batalTugas'])->name('tim.batal');

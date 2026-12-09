@@ -4,11 +4,11 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Services\RentalOrderService;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
-use DomainException;
+use Illuminate\Validation\ValidationException;
 
 class RentalController extends Controller
 {
@@ -17,7 +17,7 @@ class RentalController extends Controller
         $items = DB::table('inventory_items')
             ->where('stock_quantity', '>', 0)
             ->where('rental_price', '>', 0)
-            ->whereNotIn('status', ['rusak', 'hilang'])
+            ->where('status', 'tersedia')
             ->orderBy('category')
             ->orderBy('name')
             ->get();
@@ -58,7 +58,7 @@ class RentalController extends Controller
             ],
             'payment_method' => [
                 'required',
-                'in:transfer,qris,ewallet,tunai',
+                'in:transfer,qris,ewallet',
             ],
             'dp_amount' => [
                 'nullable',
@@ -68,7 +68,7 @@ class RentalController extends Controller
             'proof' => [
                 'required',
                 'file',
-                'mimes:jpg,jpeg,png,pdf',
+                'mimes:jpg,jpeg,png,webp,pdf',
                 'max:5120',
             ],
             'notes' => [
