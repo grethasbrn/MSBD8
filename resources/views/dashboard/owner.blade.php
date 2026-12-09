@@ -48,7 +48,41 @@
  </div>
  <div class="dash-cols">
   <section class="dash-panel"><h3>Pembayaran Menunggu Verifikasi</h3><p class="muted">Periksa bukti DP atau pelunasan sebelum diproses.</p>
-   @forelse($pembayaranMenunggu as $p)<div class="dash-row"><div><b>{{ $p->code }} · {{ $p->customer_name }}</b><div class="muted">{{ $p->type === 'dp' ? 'DP' : 'Pelunasan' }} · {{ $p->method }} · {{ \Illuminate\Support\Carbon::parse($p->event_date)->format('d/m/Y') }}</div><b>Rp {{ number_format((float)$p->amount,0,',','.') }}</b><div><a target="_blank" rel="noopener" href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($p->proof_path) }}">Lihat bukti pembayaran</a></div><a href="{{ route('owner.pesanan.show',$p->order_id) }}">Buka detail pesanan</a></div></div>@empty<div class="muted">Belum ada pembayaran yang menunggu verifikasi.</div>@endforelse
+   @forelse($pembayaranMenunggu as $p)
+    <div class="dash-row">
+        <div>
+            <b>{{ $p->code }} | {{ $p->customer_name }}</b>
+
+            <div class="muted">
+                {{ $p->type === 'dp' ? 'DP' : 'Pelunasan' }}
+                | {{ strtoupper($p->method) }}
+                | {{ \Illuminate\Support\Carbon::parse($p->event_date)->format('d/m/Y') }}
+            </div>
+
+            <b>Rp {{ number_format((float) $p->amount, 0, ',', '.') }}</b>
+
+            @if($p->proof_path)
+                <div>
+                    <a target="_blank"
+                       rel="noopener"
+                       href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($p->proof_path) }}">
+                        Lihat bukti pembayaran
+                    </a>
+                </div>
+            @elseif($p->method === 'tunai')
+                <div class="muted">
+                    Pembayaran tunai diterima dan dicatat oleh Korlap.
+                </div>
+            @endif
+
+            <a href="{{ route('owner.pesanan.show', $p->order_id) }}">
+                Buka detail pesanan untuk verifikasi
+            </a>
+        </div>
+    </div>
+@empty
+    <div class="muted">Belum ada pembayaran yang menunggu verifikasi.</div>
+@endforelse
   </section>
   <section class="dash-panel"><h3>Acara Mendatang</h3><p class="muted">Pesanan yang DP-nya sudah disetujui.</p>
    @forelse($acaraMendatang as $a)<div class="dash-row"><div><b>{{ $a->package_name }} · {{ $a->customer_name }}</b><div class="muted">{{ $a->code }} · {{ \Illuminate\Support\Carbon::parse($a->event_date)->format('d M Y') }} {{ $a->event_time ? substr((string)$a->event_time,0,5) : '' }}</div><div class="muted">{{ $a->event_location }}</div><a href="{{ route('owner.pesanan.show',$a->id) }}">Kelola acara</a></div></div>@empty<div class="muted">Belum ada acara mendatang.</div>@endforelse

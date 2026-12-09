@@ -110,6 +110,60 @@
         </p>
     </section>
 
+    {{-- PENCATATAN PELUNASAN TUNAI --}}
+    <section class="panel">
+        <h3>Pelunasan Tunai</h3>
+
+        @if ($pelunasanMenunggu)
+            <p class="muted">
+                Pelunasan tunai sudah dicatat dan sedang menunggu verifikasi Owner.
+            </p>
+
+        @elseif ($sisaPelunasan <= 0)
+            <p class="muted">
+                Pesanan sudah lunas.
+            </p>
+
+        @elseif ($hariAcara && in_array($order->status, ['approved', 'completed'], true))
+            <p>
+                Sisa tagihan:
+                <strong>Rp{{ number_format($sisaPelunasan, 0, ',', '.') }}</strong>
+            </p>
+
+            <p class="muted">
+                Gunakan formulir ini setelah pelanggan menyerahkan uang tunai secara langsung.
+            </p>
+
+            <form method="POST" action="{{ route('korlap.pelunasan.tunai', $order) }}">
+                @csrf
+
+                <label for="amount">Nominal tunai</label>
+                <br>
+
+                <input
+                    type="number"
+                    id="amount"
+                    name="amount"
+                    min="1"
+                    max="{{ $sisaPelunasan }}"
+                    step="1"
+                    placeholder="Kosongkan untuk seluruh sisa tagihan"
+                >
+
+                <br><br>
+
+                <button type="submit" class="btn">
+                    Catat Pelunasan Tunai
+                </button>
+            </form>
+
+        @else
+            <p class="muted">
+                Pencatatan pelunasan tunai hanya tersedia pada hari acara.
+            </p>
+        @endif
+    </section>
+
     {{-- KEBUTUHAN TIM --}}
     <section class="panel">
         <h3>Kebutuhan Tim</h3>
