@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderRental extends Model
 {
@@ -29,5 +30,10 @@ class OrderRental extends Model
     public function inventoryItem(): BelongsTo
     {
         return $this->belongsTo(InventoryItem::class, 'item_id');
+    }
+
+    public function returns(): HasMany
+    {
+        return $this->hasMany(RentalReturn::class, 'order_rental_id');
     }
 }

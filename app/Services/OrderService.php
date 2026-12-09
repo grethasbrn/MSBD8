@@ -216,11 +216,17 @@ class OrderService
                 $dpAmount = (float) $data['dp_amount'];
 
                 if ($dpAmount < (float) $b->min_dp_amount) {
-                    throw new DomainException(
-                        'Nominal DP kurang dari minimal ' .
-                        $this->rupiah($b->min_dp_amount)
-                    );
-                }
+    throw new DomainException(
+        'Nominal DP kurang dari minimal ' .
+        $this->rupiah($b->min_dp_amount)
+    );
+}
+
+if ($dpAmount > (float) $b->total_amount) {
+    throw new DomainException(
+        'Nominal DP tidak boleh melebihi total biaya.'
+    );
+}
 
                 $order = Order::create([
                     'customer_id'    => $owner->id,
@@ -294,33 +300,101 @@ class OrderService
     // ------------------------------------------------------------------ WhatsApp
 
     /** Link WhatsApp berisi rincian pesanan & ID Transaksi. */
-    public function whatsappUrl(Order $order): string
-    {
-        $order->loadMissing(['package', 'addons', 'customer']);
+public function whatsappUrl(Order $order): string
+{
+    $order->loadMissing([
+        'package',
+        'addons',
+        'customer',
+        'rentals',
+    ]);
 
-        $dp = $order->payments()
-            ->where('type', 'dp')
-            ->orderByDesc('id')
-            ->value('amount') ?? $order->min_dp_amount;
+    $dp = $order->payments()
+        ->where('type', 'dp')
+        ->orderByDesc('id')
+        ->value('amount') ?? $order->min_dp_amount;
 
-        $namaPelanggan = $order->contact_name ?: $order->customer->name;
+    $namaPelanggan = $order->contact_name
+        ?: ($order->customer?->name ?? 'Pelanggan');
 
-        $text = implode("\n", [
-            'Halo Sanggar, saya ingin mengonfirmasi pesanan:',
-            "ID Transaksi: {$order->code}",
-            "Nama: {$namaPelanggan}",
-            "Paket: {$order->package->name}",
-            'Add-on: ' . ($order->addons->pluck('name')->implode(', ') ?: '-'),
-            'Tanggal acara: ' . $order->event_date->format('d-m-Y'),
-            "Lokasi: {$order->event_location}",
-            'Total biaya: ' . $this->rupiah($order->total_amount),
-            'DP: ' . $this->rupiah($dp),
-        ]);
+    $text = [
+        'Halo Sanggar, saya ingin mengonfirmasi pesanan:',
+        "ID Transaksi: {$order->code}",
+        "Nama: {$namaPelanggan}",
+    ];
 
-        return 'https://wa.me/' .
-            AppSetting::read('wa_number') .
-            '?text=' . rawurlencode($text);
+    // Detail pertunjukan / acara
+    if ($order->package_id !== null) {
+        $text[] = 'Jenis pesanan: Pertunjukan';
+        $text[] = 'Paket: ' . ($order->package?->name ?? '-');
+        $text[] = 'Add-on: ' .
+            ($order->addons->pluck('name')->implode(', ') ?: '-');
+
+        $text[] = 'Tanggal acara: ' .
+            ($order->event_date?->format('d-m-Y') ?? '-');
+
+        $text[] = 'Lokasi acara: ' .
+            ($order->event_location ?: '-');
     }
+
+    // Detail rental
+    if ($order->rentals->isNotEmpty()) {
+        $text[] = 'Jenis pesanan: ' .
+            ($order->package_id !== null
+                ? 'Pertunjukan dan Rental'
+                : 'Rental');
+
+        $text[] = 'Detail barang rental:';
+
+        foreach ($order->rentals as $rental) {
+            $text[] = sprintf(
+                '- %s x %d (Rp%s)',
+                $rental->item_name_snapshot,
+                $rental->quantity,
+                number_format((float) $rental->subtotal, 0, ',', '.')
+            );
+        }
+
+        $firstRental = $order->rentals
+            ->sortBy(fn ($r) => $r->start_date?->timestamp ?? 0)
+            ->first();
+
+        $lastRental = $order->rentals
+            ->sortByDesc(fn ($r) => $r->end_date?->timestamp ?? 0)
+            ->first();
+
+        if ($firstRental?->start_date && $lastRental?->end_date) {
+            $text[] = 'Periode rental: ' .
+                $firstRental->start_date->format('d-m-Y') .
+                ' sampai ' .
+                $lastRental->end_date->format('d-m-Y');
+        }
+    }
+
+    $text[] = 'Total biaya: ' .
+        $this->rupiah($order->total_amount);
+
+    $text[] = 'DP: ' . $this->rupiah($dp);
+
+    $text[] = 'Terima kasih.';
+
+    $waNumber = preg_replace(
+        '/\D+/',
+        '',
+        (string) AppSetting::read('wa_number', '')
+    );
+
+    if (!$waNumber) {
+        throw new DomainException(
+            'Nomor WhatsApp sanggar belum dikonfigurasi.'
+        );
+    }
+
+    return 'https://wa.me/' .
+        $waNumber .
+        '?text=' .
+        rawurlencode(implode("\n", $text));
+}
 
     // ------------------------------------------------------------------ bukti pembayaran pelanggan
 
@@ -421,77 +495,136 @@ class OrderService
     // ------------------------------------------------------------------ Korlap: pelunasan tunai
 
     /** Korlap mencatat uang tunai pelunasan yang diterima di hari-H. */
-    public function recordCashPelunasan(
-        Order $order,
-        User $korlap,
-        ?float $amount
-    ): Payment {
-        return Tx::run($korlap, function () use ($order, $korlap, $amount) {
-            $p = Payment::create([
-                'order_id'   => $order->id,
-                'type'       => 'pelunasan',
-                'method'     => 'tunai',
-                'amount'     => $amount ?? $this->remaining($order),
-                'received_by' => $korlap->id,
-            ]);
 
-            Notifier::toRole(
-                'owner',
-                'Pelunasan tunai dicatat',
-                "Korlap {$korlap->name} menerima pelunasan tunai untuk pesanan {$order->code}.",
-                'payment_new',
-                $order->id
+public function recordCashPelunasan(
+    Order $order,
+    User $korlap,
+    ?float $amount
+): Payment {
+    return Tx::run($korlap, function () use ($order, $korlap, $amount) {
+
+        // Kunci pesanan agar tidak terjadi pencatatan bersamaan.
+        $order = Order::whereKey($order->id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        // Pastikan pesanan sudah disetujui dan belum dibatalkan.
+        if (!in_array($order->status, ['approved', 'completed'], true)) {
+            throw new DomainException(
+                'Pesanan belum disetujui atau sudah dibatalkan.'
             );
+        }
 
-            return $p->refresh();
-        });
-    }
+        // Tunai hanya dapat dicatat pada hari acara.
+        if (
+            !$order->event_date ||
+            $order->event_date->toDateString() !== now('Asia/Jakarta')->toDateString()
+        ) {
+            throw new DomainException(
+                'Pelunasan tunai hanya dapat dicatat pada hari acara.'
+            );
+        }
 
+        // Cegah pencatatan pelunasan ganda yang masih pending.
+        $pendingExists = Payment::where('order_id', $order->id)
+            ->where('type', 'pelunasan')
+            ->where('status', 'pending')
+            ->exists();
+
+        if ($pendingExists) {
+            throw new DomainException(
+                'Masih ada pelunasan yang menunggu verifikasi Owner.'
+            );
+        }
+
+        // Hitung sisa tagihan.
+        $remaining = $this->remaining($order);
+
+        if ($remaining <= 0) {
+            throw new DomainException(
+                'Pesanan sudah lunas.'
+            );
+        }
+
+        $paymentAmount = $amount ?? $remaining;
+
+        if ($paymentAmount <= 0 || $paymentAmount > $remaining) {
+            throw new DomainException(
+                'Nominal pembayaran harus lebih dari nol dan tidak boleh melebihi sisa tagihan.'
+            );
+        }
+
+        // Catat pembayaran tunai sebagai pending.
+        $payment = Payment::create([
+            'order_id'    => $order->id,
+            'type'        => 'pelunasan',
+            'method'      => 'tunai',
+            'amount'      => $paymentAmount,
+            'received_by' => $korlap->id,
+        ]);
+
+        Notifier::toRole(
+            'owner',
+            'Pelunasan tunai dicatat',
+            "Korlap {$korlap->name} menerima pelunasan tunai untuk pesanan {$order->code}.",
+            'payment_new',
+            $order->id
+        );
+
+        return $payment->refresh();
+    });
+}
     // ------------------------------------------------------------------ Owner: verifikasi pembayaran
 
-    public function approveDp(Order $order, User $owner): Order
-    {
-        return Tx::run($owner, function () use ($order, $owner) {
-            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
-            if ($order->status !== 'pending_verification') {
-                throw new DomainException(
-                    'Pesanan tidak lagi menunggu verifikasi DP.'
-                );
-            }
 
-            $payment = Payment::where('order_id', $order->id)
-                ->where('type', 'dp')
-                ->where('status', 'pending')
-                ->lockForUpdate()
-                ->first();
+public function approveDp(Order $order, User $owner): Order
+{
+    return Tx::run($owner, function () use ($order, $owner) {
+        $order = Order::whereKey($order->id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
-            if (!$payment) {
-                throw new DomainException(
-                    'Tidak ada bukti DP yang menunggu verifikasi.'
-                );
-            }
-
-            Payment::whereKey($payment->id)->update([
-                'status'      => 'verified',
-                'verified_by' => $owner->id,
-                'verified_at' => DB::raw('now()'),
-            ]);
-
-            $order->update(['status' => 'approved']);
-
-            Notifier::to(
-                $order->customer_id,
-                'DP disetujui',
-                "Pesanan {$order->code} telah disetujui. Slot tanggal acara Anda sudah terkunci.",
-                'dp_approved',
-                $order->id
+        if ($order->status !== 'pending_verification') {
+            throw new DomainException(
+                'Pesanan tidak lagi menunggu verifikasi DP.'
             );
+        }
 
-            return $order->refresh();
-        }, 'DP disetujui');
-    }
+        $payment = Payment::where('order_id', $order->id)
+            ->where('type', 'dp')
+            ->where('status', 'pending')
+            ->lockForUpdate()
+            ->first();
 
+        if (!$payment) {
+            throw new DomainException(
+                'Tidak ada bukti DP yang menunggu verifikasi.'
+            );
+        }
 
+        Payment::whereKey($payment->id)->update([
+            'status'      => 'verified',
+            'verified_by' => $owner->id,
+            'verified_at' => DB::raw('now()'),
+        ]);
+
+        $order->update(['status' => 'approved']);
+
+        $message = $order->package_id !== null
+            ? "Pesanan {$order->code} telah disetujui. Slot tanggal acara Anda sudah terkunci."
+            : "Pesanan rental {$order->code} telah disetujui. Silakan menunggu proses pesanan berikutnya.";
+
+        Notifier::to(
+            $order->customer_id,
+            'DP disetujui',
+            $message,
+            'dp_approved',
+            $order->id
+        );
+
+        return $order->refresh();
+    }, 'DP disetujui');
+}
 public function rejectDp(
     Order $order,
     User $owner,
@@ -657,6 +790,17 @@ public function rejectPelunasan(
             $order = Order::whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            if (!in_array($order->status, ['pending_verification', 'approved'], true)) {
+    throw new DomainException(
+        'Pesanan hanya dapat dibatalkan jika masih menunggu verifikasi atau sudah disetujui.'
+    );
+}
+
+if ($order->lunas_at !== null) {
+    throw new DomainException(
+        'Pesanan yang sudah lunas tidak dapat dibatalkan.'
+    );
+}
 
             $wasApproved = $order->status === 'approved';
 
@@ -814,35 +958,64 @@ public function complete(
 
     // ------------------------------------------------------------------ ringkasan kebutuhan tim
 
-    public function staffingSummary(Order $order): array
-    {
-        $order->loadMissing(['package', 'addons']);
 
-        $active = $order->assignments()
-            ->whereIn('status', ['ditawarkan', 'diterima'])
-            ->get();
+public function staffingSummary(Order $order): array
+{
+    $order->loadMissing(['package', 'addons']);
 
-        $row = fn (string $role, int $need) => [
-            'dibutuhkan' => $need,
-            'diterima'   => $active->where('role', $role)->where('status', 'diterima')->count(),
-            'ditawarkan' => $active->where('role', $role)->where('status', 'ditawarkan')->count(),
-        ];
-
+    // Pesanan rental tidak membutuhkan tim pertunjukan.
+    if ($order->package === null) {
         return [
-            'penari'  => $row(
-                'penari',
-                (int) $order->package->dancers_needed +
-                (int) $order->addons->sum('extra_dancers')
-            ),
-            'pemusik' => $row(
-                'pemusik',
-                (int) $order->package->musicians_needed +
-                (int) $order->addons->sum('extra_musicians')
-            ),
-            'helper' => $row(
-                'helper',
-                (int) $order->package->helpers_needed
-            ),
+            'penari' => [
+                'dibutuhkan' => 0,
+                'diterima' => 0,
+                'ditawarkan' => 0,
+            ],
+            'pemusik' => [
+                'dibutuhkan' => 0,
+                'diterima' => 0,
+                'ditawarkan' => 0,
+            ],
+            'helper' => [
+                'dibutuhkan' => 0,
+                'diterima' => 0,
+                'ditawarkan' => 0,
+            ],
         ];
     }
+
+    $active = $order->assignments()
+        ->whereIn('status', ['ditawarkan', 'diterima'])
+        ->get();
+
+    $row = fn (string $role, int $need) => [
+        'dibutuhkan' => $need,
+        'diterima' => $active
+            ->where('role', $role)
+            ->where('status', 'diterima')
+            ->count(),
+        'ditawarkan' => $active
+            ->where('role', $role)
+            ->where('status', 'ditawarkan')
+            ->count(),
+    ];
+
+    return [
+        'penari' => $row(
+            'penari',
+            (int) $order->package->dancers_needed +
+            (int) $order->addons->sum('extra_dancers')
+        ),
+        'pemusik' => $row(
+            'pemusik',
+            (int) $order->package->musicians_needed +
+            (int) $order->addons->sum('extra_musicians')
+        ),
+        'helper' => $row(
+            'helper',
+            (int) $order->package->helpers_needed
+        ),
+    ];
+}
+
 }

@@ -115,16 +115,37 @@ class DashboardController extends Controller
         return view('dashboard.owner-pesanan', compact('pesanan'));
     }
 
-    public function ownerDetail(Order $order)
-    {
-        $order->load(['customer', 'package', 'addons', 'payments' => fn ($q) => $q->orderByDesc('id'), 'assignments.user']);
-        return view('dashboard.owner-detail', [
-            'order' => $order,
-            'dibayar' => (float) $order->payments->where('status', 'verified')->sum('amount'),
-            'sisa' => $this->orders->remaining($order),
-            'korlapTersedia' => $this->assignments->availableStaff('korlap', $order->event_date->toDateString()),
-        ]);
-    }
+
+
+public function ownerDetail(Order $order)
+{
+    $order->load([
+        'customer',
+        'package',
+        'addons',
+        'payments' => fn ($q) => $q->orderByDesc('id'),
+        'assignments.user',
+        'rentals.inventoryItem',
+        'rentals.returns.returnedBy',
+    ]);
+
+    $korlapTersedia = $order->event_date
+        ? $this->assignments->availableStaff(
+            'korlap',
+            $order->event_date->toDateString()
+        )
+        : collect();
+
+    return view('dashboard.owner-detail', [
+        'order' => $order,
+        'dibayar' => (float) $order->payments
+            ->where('status', 'verified')
+            ->sum('amount'),
+        'sisa' => $this->orders->remaining($order),
+        'korlapTersedia' => $korlapTersedia,
+    ]);
+}
+
 
     public function setujuiDp(Request $request, Order $order)
     {
@@ -160,13 +181,54 @@ class DashboardController extends Controller
     }
 
     public function detailKorlap(Order $order)
-    {
-        abort_unless($order->assignments()->where('user_id', auth()->id())->where('role', 'korlap')->where('status', 'diterima')->exists(), 404);
-        $order->load(['customer', 'package', 'addons', 'assignments.user']);
-        $kebutuhan = $this->orders->staffingSummary($order);
-        $staf = collect(['penari', 'pemusik', 'helper'])->mapWithKeys(fn ($role) => [$role => $this->assignments->availableStaff($role, $order->event_date->toDateString())]);
-        return view('dashboard.korlap-detail', compact('order', 'kebutuhan', 'staf'));
-    }
+{
+    abort_unless(
+        $order->assignments()
+            ->where('user_id', auth()->id())
+            ->where('role', 'korlap')
+            ->where('status', 'diterima')
+            ->exists(),
+        404
+    );
+
+    $order->load([
+        'customer',
+        'package',
+        'addons',
+        'assignments.user',
+    ]);
+
+    $kebutuhan = $this->orders->staffingSummary($order);
+
+    $staf = collect(['penari', 'pemusik', 'helper'])
+        ->mapWithKeys(fn ($role) => [
+            $role => $this->assignments->availableStaff(
+                $role,
+                $order->event_date->toDateString()
+            ),
+        ]);
+
+    // Sisa tagihan yang belum diverifikasi sebagai pembayaran.
+    $sisaPelunasan = $this->orders->remaining($order);
+
+    // Cek apakah ada pelunasan yang masih menunggu verifikasi Owner.
+    $pelunasanMenunggu = Payment::where('order_id', $order->id)
+        ->where('type', 'pelunasan')
+        ->where('status', 'pending')
+        ->exists();
+
+    $hariAcara = $order->event_date
+        && $order->event_date->toDateString() === now('Asia/Jakarta')->toDateString();
+
+    return view('dashboard.korlap-detail', compact(
+        'order',
+        'kebutuhan',
+        'staf',
+        'sisaPelunasan',
+        'pelunasanMenunggu',
+        'hariAcara'
+    ));
+}
 
     public function tugaskanTim(Request $request, Order $order)
     {
@@ -208,36 +270,64 @@ class DashboardController extends Controller
 
         return back()->with('status', $pesan);
     }
+public function catatPelunasanTunai(Request $request, Order $order)
+{
+    abort_unless(
+        $order->assignments()
+            ->where('user_id', $request->user()->id)
+            ->where('role', 'korlap')
+            ->where('status', 'diterima')
+            ->exists(),
+        404
+    );
 
-    public function simpanLaporanAcara(Request $request, Order $order)
-    {
-        abort_unless(
-            $order->assignments()
-                ->where('user_id', $request->user()->id)
-                ->where('role', 'korlap')
-                ->where('status', 'diterima')
-                ->exists(),
-            404
-        );
+    $data = $request->validate([
+        'amount' => 'nullable|numeric|min:1',
+    ]);
 
-        $data = $request->validate([
-            'field_report' => 'required|string|min:20|max:10000',
-        ]);
+    $this->terjemahkan(fn () =>
+        $this->orders->recordCashPelunasan(
+            $order,
+            $request->user(),
+            isset($data['amount']) ? (float) $data['amount'] : null
+        )
+    );
 
-        if ($order->status !== 'approved') {
-            return back()->withErrors(['field_report' => 'Laporan hanya dapat diselesaikan untuk acara yang masih berstatus disetujui.']);
-        }
+    return back()->with(
+        'status',
+        'Pelunasan tunai berhasil dicatat dan menunggu verifikasi Owner.'
+    );
+}
 
-        if (!$order->event_date || $order->event_date->isFuture()) {
-            return back()->withErrors(['field_report' => 'Acara hanya dapat diselesaikan pada tanggal acara atau setelahnya.']);
-        }
+public function simpanLaporanAcara(Request $request, Order $order)
+{
+    abort_unless(
+        $order->assignments()
+            ->where('user_id', $request->user()->id)
+            ->where('role', 'korlap')
+            ->where('status', 'diterima')
+            ->exists(),
+        404
+    );
 
-        $order->field_report = $data['field_report'];
-        $order->status = 'completed';
-        $order->save();
+    $data = $request->validate([
+        'field_report' => 'required|string|min:20|max:10000',
+    ]);
 
-        return back()->with('status', 'Laporan acara berhasil disimpan dan status acara telah diselesaikan.');
-    }
+    $this->terjemahkan(fn () =>
+        $this->orders->complete(
+            $order,
+            $request->user(),
+            $data['field_report']
+        )
+    );
+
+    return back()->with(
+        'status',
+        'Laporan acara berhasil disimpan dan status acara telah diselesaikan.'
+    );
+}
+
 
     public function simpanPresensi(Request $request, Order $order)
     {
@@ -261,7 +351,7 @@ class DashboardController extends Controller
                 $order,
                 $request->user(),
                 $data['assignment_ids']
-            )   
+            )
         );
 
         return back()->with(
