@@ -498,6 +498,7 @@
                                         name="items[{{ $loop->index }}][pilih]"
                                         value="1"
                                         data-id="{{ $b['id'] }}"
+                                        data-ids='@json($b["ids"])'
                                         id="b{{ $b['id'] }}"
                                         @checked((int) $b['tersedia'] > 0 && old('items.' . $loop->index . '.pilih'))
                                         @disabled((int) $b['tersedia'] <= 0)>
@@ -528,18 +529,27 @@
                                         Tersedia {{ (int) $b['tersedia'] }} unit untuk tanggal ini
                                     </p>
 
-                                    <input type="hidden"
-                                        name="items[{{ $loop->index }}][item_id]"
-                                        value="{{ $b['id'] }}"
-                                        data-qty="{{ $b['id'] }}"
-                                        disabled>
+                                    @foreach ($b['ids'] as $unitIndex => $unitId)
+                                        <input type="hidden"
+                                            name="items[{{ $loop->parent->index }}_{{ $unitIndex }}][item_id]"
+                                            value="{{ $unitId }}"
+                                            data-unit-card="{{ $b['id'] }}"
+                                            data-unit-index="{{ $unitIndex }}"
+                                            disabled>
+                                        <input type="hidden"
+                                            name="items[{{ $loop->parent->index }}_{{ $unitIndex }}][quantity]"
+                                            value="1"
+                                            data-unit-quantity="{{ $b['id'] }}"
+                                            data-unit-index="{{ $unitIndex }}"
+                                            disabled>
+                                    @endforeach
 
                                     <div class="rental-quantity">
                                         <label for="qty{{ $b['id'] }}">Jumlah</label>
                                         <input class="qty"
                                             type="number"
                                             id="qty{{ $b['id'] }}"
-                                            name="items[{{ $loop->index }}][quantity]"
+                                            name="jumlah_tampilan_{{ $b['id'] }}"
                                             value="{{ old('items.' . $loop->index . '.quantity', 1) }}"
                                             min="1"
                                             max="{{ (int) $b['tersedia'] }}"
@@ -691,23 +701,39 @@
     function itemTerpilih() {
         return [...form.querySelectorAll('input[type="checkbox"][data-id]')]
             .filter(c => c.checked)
-            .map(c => {
-                const qty = form.querySelector(`input[type="number"][data-qty="${c.dataset.id}"]`);
-                return {
-                    item_id: Number(c.dataset.id),
-                    quantity: Number(qty?.value || 1)
-                };
+            .flatMap(c => {
+                const ids = JSON.parse(c.dataset.ids || '[]');
+                const qty = form.querySelector(
+                    `input[type="number"][data-qty="${c.dataset.id}"]`
+                );
+                const jumlah = Math.max(1, Number(qty?.value || 1));
+
+                return ids.slice(0, jumlah).map(id => ({
+                    item_id: Number(id),
+                    quantity: 1
+                }));
             });
     }
 
     function aktifkanQty() {
         form.querySelectorAll('input[type="checkbox"][data-id]').forEach(c => {
             const id = c.dataset.id;
-            const hidden = form.querySelector(`input[type="hidden"][data-qty="${id}"]`);
             const qty = form.querySelector(`input[type="number"][data-qty="${id}"]`);
+            const jumlah = c.checked ? Math.max(1, Number(qty?.value || 1)) : 0;
 
-            if (hidden) hidden.disabled = !c.checked;
-            if (qty) qty.disabled = !c.checked;
+            form.querySelectorAll(`input[data-unit-card="${id}"]`).forEach(input => {
+                const index = Number(input.dataset.unitIndex);
+                input.disabled = !c.checked || index >= jumlah;
+            });
+
+            form.querySelectorAll(`input[data-unit-quantity="${id}"]`).forEach(input => {
+                const index = Number(input.dataset.unitIndex);
+                input.disabled = !c.checked || index >= jumlah;
+            });
+
+            if (qty) {
+                qty.max = JSON.parse(c.dataset.ids || '[]').length;
+            }
         });
     }
 
@@ -806,6 +832,7 @@
 
     form.addEventListener('input', e => {
         if (e.target.matches('input[type="number"][data-qty]')) {
+            aktifkanQty();
             kutipan();
         }
     });
@@ -831,24 +858,21 @@
             const pilihan = JSON.parse(tersimpan);
 
             pilihan.forEach(item => {
-                const checkbox = form.querySelector(
-                    `input[type="checkbox"][data-id="${item.item_id}"]`
-                );
+                const checkbox = [...form.querySelectorAll('input[type="checkbox"][data-id]')]
+                    .find(c => (JSON.parse(c.dataset.ids || '[]')).includes(Number(item.item_id)));
+
+                if (!checkbox || checkbox.disabled) return;
+
                 const quantity = form.querySelector(
-                    `input[type="number"][data-qty="${item.item_id}"]`
+                    `input[type="number"][data-qty="${checkbox.dataset.id}"]`
                 );
 
-                // Jangan pulihkan barang yang tidak tersedia pada tanggal baru.
-                if (!checkbox || checkbox.disabled || !quantity) return;
+                if (!quantity) return;
 
                 checkbox.checked = true;
-
-                const batasStok = Number(quantity.max);
-                const jumlah = Math.max(1, Number(item.quantity) || 1);
-
-                quantity.value = batasStok > 0
-                    ? Math.min(jumlah, batasStok)
-                    : jumlah;
+                const ids = JSON.parse(checkbox.dataset.ids || '[]');
+                const sebelumnya = pilihan.filter(x => ids.includes(Number(x.item_id))).length;
+                quantity.value = Math.min(ids.length, Math.max(1, sebelumnya));
             });
 
             aktifkanQty();

@@ -611,8 +611,8 @@
                         0
                     );
 
-                    $namaBarang = $rental->inventoryItem?->name
-                        ?? $rental->item_name_snapshot
+                    $namaBarang = $rental->item_name_snapshot
+                        ?? $rental->inventoryItem?->name
                         ?? 'Barang tidak diketahui';
                 @endphp
 
@@ -701,8 +701,9 @@
                                 0
                             );
 
-                            $namaBarang = $rental->inventoryItem->name
-                                ?? $rental->item_name_snapshot;
+                            $namaBarang = $rental->item_name_snapshot
+                                ?? $rental->inventoryItem?->name
+                                ?? 'Barang tidak diketahui';
                         @endphp
 
                         @if($sisaKembali > 0)
