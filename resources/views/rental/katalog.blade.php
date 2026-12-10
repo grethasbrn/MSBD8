@@ -1,109 +1,228 @@
+
 @extends('layouts.app')
 
 @section('title', 'Rental Barang - Sanggar Tri Arga')
 
 @push('styles')
 <style>
+    :root {
+        --rental-maroon: #4A1216;
+        --rental-maroon-dark: #2A080B;
+        --rental-maroon-mid: #6B1D22;
+        --rental-gold: #D4AF37;
+        --rental-gold-light: #F5D77F;
+        --rental-cream: #F5EBD2;
+        --rental-cream-dark: #EFE1C2;
+        --rental-text: #49372C;
+        --rental-muted: #817363;
+    }
+
+    body {
+        background: var(--rental-cream) !important;
+        color: var(--rental-text);
+    }
+
+    /* NAVBAR SAMA DENGAN BERANDA */
+    .navbar {
+        background: linear-gradient(
+            90deg,
+            #2A080B 0%,
+            #6B1D22 35%,
+            #9A3A2A 65%,
+            #4A1216 100%
+        ) !important;
+        position: relative;
+        z-index: 20;
+    }
+
+    .navbar .nav-container {
+        max-width: 1600px;
+        min-height: 88px;
+        gap: 24px;
+    }
+
+    .navbar .logo-img {
+        width: 54px;
+        height: 54px;
+    }
+
+    .navbar .logo span {
+        font-size: 22px;
+    }
+
+    .navbar .nav-link {
+        font-size: 17px;
+    }
+
+    .navbar .nav-menu {
+        gap: 28px;
+    }
+
+    .navbar .nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .navbar .nav-actions > span {
+        font-size: 14px !important;
+    }
+
+    .navbar .btn-small {
+        font-size: 15px;
+        padding: 11px 20px;
+    }
+
+    .navbar::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        height: 14px;
+        pointer-events: none;
+        background:
+            linear-gradient(135deg, #D4AF37 25%, transparent 25%) 0 0/28px 28px,
+            linear-gradient(225deg, #D4AF37 25%, transparent 25%) 0 0/28px 28px;
+    }
+
+    .navbar .nav-link.active {
+        color: var(--rental-gold-light) !important;
+    }
+
+    .navbar .nav-actions form {
+        margin: 0;
+    }
+
+    /* HALAMAN */
     .rental-page {
         min-height: 100vh;
-        padding: 125px 0 70px;
-        background: var(--cream-dark);
+        padding: 125px 0 75px;
+        background: var(--rental-cream);
     }
 
     .rental-container {
-        width: min(1120px, 90%);
+        width: min(1180px, 90%);
         margin: auto;
     }
 
+    .rental-eyebrow,
+    .rental-section-label {
+        display: inline-block;
+        color: #94702B;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 2px;
+    }
+
+    /* HERO */
     .rental-hero {
-        background: var(--maroon);
-        color: white;
-        border: 2px solid var(--gold);
-        border-radius: 18px;
-        padding: 48px;
-        margin-bottom: 32px;
         position: relative;
         overflow: hidden;
+        padding: 55px 50px;
+        margin-bottom: 45px;
+        border: 2px solid var(--rental-gold);
+        border-radius: 4px;
+        color: white;
+        background:
+            radial-gradient(circle at 90% 20%, rgba(212,175,55,.16), transparent 30%),
+            linear-gradient(115deg, #2A080B, #6B1D22 60%, #4A1216);
+        box-shadow: 0 10px 30px rgba(74,18,21,.12);
+    }
+
+    .rental-hero::before {
+        content: "✦";
+        position: absolute;
+        right: 70px;
+        top: 15px;
+        color: rgba(245,215,127,.22);
+        font-size: 150px;
     }
 
     .rental-hero::after {
-        content: "✦";
+        content: "";
         position: absolute;
-        right: 45px;
-        top: 15px;
-        font-size: 120px;
-        color: rgba(245, 215, 127, .13);
+        right: 0;
+        bottom: 0;
+        width: 180px;
+        height: 8px;
+        background: var(--rental-gold);
     }
 
-    .rental-hero .eyebrow {
-        color: var(--gold-light);
+    .rental-hero .rental-eyebrow {
+        color: var(--rental-gold-light);
     }
 
     .rental-hero h1 {
-        font-size: clamp(34px, 5vw, 52px);
+        max-width: 690px;
+        margin: 14px 0;
+        color: var(--rental-cream);
+        font-family: Georgia, serif;
+        font-size: clamp(34px, 5vw, 53px);
         line-height: 1.15;
-        margin: 12px 0;
-        max-width: 650px;
-        color: var(--cream);
     }
 
     .rental-hero p {
-        color: #f3e9d2;
         max-width: 620px;
+        color: #F3E9D2;
         font-size: 16px;
+        line-height: 1.8;
     }
 
+    /* SECTION */
     .rental-section {
-        margin-top: 30px;
+        margin-top: 38px;
     }
 
     .rental-heading {
-        margin-bottom: 18px;
+        margin-bottom: 19px;
     }
 
     .rental-heading h2 {
-        color: var(--maroon);
-        font-size: 30px;
-        line-height: 1.2;
-        margin-top: 5px;
+        margin-top: 7px;
+        color: var(--rental-maroon);
+        font-family: Georgia, serif;
+        font-size: clamp(25px, 3vw, 32px);
     }
 
     .rental-heading p {
-        color: var(--muted);
         margin-top: 7px;
+        color: var(--rental-muted);
+        font-size: 14px;
     }
 
     .rental-panel {
-        background: var(--cream);
-        border: 1px solid rgba(74, 18, 21, .15);
-        border-radius: 15px;
-        padding: 25px;
-        box-shadow: 0 5px 18px rgba(74, 18, 21, .07);
+        padding: 27px;
+        background: #FFF9EC;
+        border: 1px solid #DFCFAB;
+        border-radius: 5px;
+        box-shadow: 0 6px 20px rgba(74,18,21,.06);
     }
 
     .rental-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
-        gap: 18px;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 20px;
     }
 
+    /* INPUT */
     .rental-field label {
         display: block;
-        color: var(--maroon);
-        font-weight: 700;
-        margin-bottom: 7px;
+        margin-bottom: 8px;
+        color: var(--rental-maroon);
         font-size: 14px;
+        font-weight: 700;
     }
 
     .rental-field input,
     .rental-field select,
     .rental-field textarea {
         width: 100%;
-        padding: 12px 13px;
-        border: 1px solid #d8c9ae;
-        border-radius: 8px;
+        padding: 12px 14px;
+        border: 1px solid #D8C9AE;
+        border-radius: 4px;
         background: white;
-        color: var(--text);
+        color: var(--rental-text);
         font: inherit;
         outline: none;
     }
@@ -111,77 +230,71 @@
     .rental-field input:focus,
     .rental-field select:focus,
     .rental-field textarea:focus {
-        border-color: var(--gold);
-        box-shadow: 0 0 0 3px rgba(212, 175, 55, .15);
+        border-color: var(--rental-gold);
+        box-shadow: 0 0 0 3px rgba(212,175,55,.16);
     }
 
+    /* KATALOG */
     .rental-item-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
-        gap: 18px;
+        gap: 22px;
     }
 
     .rental-item {
-        background: var(--cream);
-        border: 1px solid #dfd2bc;
-        border-radius: 13px;
         overflow: hidden;
+        background: #FFF9EC;
+        border: 1px solid #DFCFAB;
+        border-radius: 5px;
         transition: .2s ease;
     }
 
+    .rental-item:hover {
+        transform: translateY(-4px);
+        border-color: var(--rental-gold);
+        box-shadow: 0 9px 22px rgba(74,18,21,.11);
+    }
+
     .rental-item:has(input[type="checkbox"]:checked) {
-        border: 2px solid var(--gold);
-        box-shadow: 0 5px 16px rgba(74, 18, 21, .1);
+        border: 2px solid var(--rental-gold);
+        box-shadow: 0 5px 18px rgba(74,18,21,.12);
     }
 
     .rental-item-unavailable {
         filter: grayscale(1);
         opacity: .58;
-        background: #e8e8e8;
-        cursor: not-allowed;
-    }
-
-    .rental-item-unavailable .rental-item-name,
-    .rental-item-unavailable .rental-price,
-    .rental-item-unavailable .rental-description {
-        color: #777;
-    }
-
-    .rental-item-unavailable input[type="checkbox"] {
-        cursor: not-allowed;
-    }
-
-    .rental-item-unavailable .rental-item-image img {
-        filter: grayscale(1);
-    }
-
-    .rental-item-unavailable .rental-item-name {
-        cursor: not-allowed;
+        background: #E8E8E8;
     }
 
     .rental-item-image {
-        height: 175px;
-        background: #e9dfca;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        height: 190px;
         overflow: hidden;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background: #E9DFC9;
+        border-bottom: 3px solid var(--rental-gold);
     }
 
     .rental-item-image img {
         width: 100%;
         height: 100%;
         object-fit: cover;
+        transition: transform .3s;
+    }
+
+    .rental-item:hover .rental-item-image img {
+        transform: scale(1.04);
     }
 
     .rental-image-placeholder {
-        color: var(--maroon);
-        font-size: 42px;
+        color: var(--rental-maroon);
+        font-size: 45px;
         opacity: .55;
     }
 
     .rental-item-content {
-        padding: 15px;
+        padding: 17px;
     }
 
     .rental-item-top {
@@ -193,101 +306,105 @@
     .rental-item-top input[type="checkbox"] {
         width: 18px;
         height: 18px;
-        accent-color: var(--maroon);
         margin-top: 4px;
+        accent-color: var(--rental-maroon);
         flex-shrink: 0;
     }
 
     .rental-item-name {
-        color: var(--maroon);
-        font-weight: 700;
+        color: var(--rental-maroon);
         font-size: 17px;
-        line-height: 1.3;
+        font-weight: 800;
+        line-height: 1.35;
     }
 
     .rental-category {
         display: inline-block;
-        margin-top: 6px;
-        color: #785d32;
-        background: #f4e6bd;
+        margin-top: 7px;
+        padding: 4px 11px;
         border-radius: 20px;
-        padding: 3px 10px;
+        background: #F3E5BC;
+        color: #785D32;
         font-size: 11px;
-        font-weight: 700;
+        font-weight: 800;
     }
 
     .rental-price {
-        color: var(--maroon);
-        font-weight: 700;
-        font-size: 16px;
-        margin-top: 12px;
+        margin-top: 13px;
+        color: var(--rental-maroon);
+        font-size: 17px;
+        font-weight: 800;
     }
 
     .rental-description {
-        font-size: 13px;
-        color: var(--muted);
-        margin-top: 5px;
         min-height: 38px;
+        margin-top: 7px;
+        color: var(--rental-muted);
+        font-size: 13px;
+        line-height: 1.6;
     }
 
     .rental-availability {
+        margin-top: 10px;
+        color: #286B43;
         font-size: 12px;
-        color: #286b43;
-        margin-top: 8px;
-        font-weight: 700;
+        font-weight: 800;
     }
 
     .rental-unavailable {
-        color: #a52a2a;
+        color: #A52A2A;
     }
 
     .rental-quantity {
         display: flex;
         align-items: center;
-        gap: 10px;
-        margin-top: 12px;
+        gap: 12px;
+        margin-top: 13px;
+        color: var(--rental-maroon);
         font-size: 13px;
-        color: var(--maroon);
         font-weight: 700;
     }
 
     .rental-quantity input {
-        width: 80px;
+        width: 85px;
         padding: 7px;
-        border: 1px solid #d8c9ae;
-        border-radius: 7px;
+        border: 1px solid #D8C9AE;
+        border-radius: 4px;
     }
 
+    /* ALERT */
     .rental-alert {
-        padding: 13px 16px;
-        border-radius: 9px;
-        margin-bottom: 16px;
+        padding: 14px 17px;
+        margin-bottom: 18px;
+        border-radius: 4px;
     }
 
     .rental-success {
-        background: #e6f2e5;
-        border: 1px solid #b8d8b4;
-        color: #286b43;
+        color: #286B43;
+        background: #E6F2E5;
+        border: 1px solid #B8D8B4;
     }
 
     .rental-error {
-        background: #fbe9e7;
-        border: 1px solid #e9b8b2;
-        color: #9b2929;
+        color: #9B2929;
+        background: #FBE9E7;
+        border: 1px solid #E9B8B2;
     }
 
+    /* RINGKASAN */
     .rental-summary {
-        background: #f5edda;
-        border: 1px solid #ddc994;
-        border-radius: 12px;
-        padding: 20px;
-        margin-top: 22px;
+        padding: 22px;
+        margin-top: 24px;
+        background: #F5EDDA;
+        border: 1px solid #DDC994;
+        border-radius: 5px;
     }
 
     .rental-summary h3 {
-        color: var(--maroon);
-        margin-bottom: 12px;
-        font-size: 20px;
+        margin-bottom: 15px;
+        color: var(--rental-maroon);
+        font-family: Georgia, serif;
+        font-size: 21px;
     }
 
     .rental-table-wrap {
@@ -302,44 +419,53 @@
 
     .rental-table th,
     .rental-table td {
-        padding: 11px 10px;
+        padding: 12px 11px;
         text-align: left;
-        border-bottom: 1px solid #dfd2bc;
+        border-bottom: 1px solid #DFD2BC;
     }
 
     .rental-table th {
-        background: var(--maroon);
         color: white;
+        background: var(--rental-maroon);
     }
 
     .rental-total {
-        color: var(--maroon);
-        margin-top: 14px;
+        margin-top: 15px;
+        color: var(--rental-maroon);
         font-size: 16px;
     }
 
     .rental-total strong {
-        font-size: 21px;
+        font-size: 22px;
     }
 
-    .rental-submit {
+    /* TOMBOL */
+    .rental-submit,
+    .guest-login {
         display: inline-flex;
         justify-content: center;
         align-items: center;
-        width: 100%;
-        border: 1px solid var(--gold);
+        padding: 13px 25px;
+        border: 1px solid var(--rental-gold);
         border-radius: 30px;
-        padding: 14px 24px;
-        background: var(--maroon);
+        background: var(--rental-maroon);
         color: white;
-        font: inherit;
-        font-weight: 700;
+        font-weight: 800;
+        text-decoration: none;
         cursor: pointer;
         transition: .2s;
     }
 
-    .rental-submit:hover {
-        background: var(--maroon-dark);
+    .rental-submit {
+        width: 100%;
+        font: inherit;
+        font-weight: 800;
+    }
+
+    .rental-submit:hover,
+    .guest-login:hover {
+        background: #711F26;
+        color: white;
         transform: translateY(-2px);
     }
 
@@ -349,19 +475,81 @@
         transform: none;
     }
 
-    .rental-calendar-note {
-        color: var(--muted);
+    /* PENGUNJUNG */
+    .guest-notice {
+        padding: 25px;
+        margin-bottom: 32px;
+        text-align: center;
+        color: var(--rental-maroon);
+        background: #FFF5DF;
+        border: 1px solid var(--rental-gold);
+        border-radius: 5px;
+    }
+
+    .guest-notice strong {
+        font-family: Georgia, serif;
+        font-size: 20px;
+    }
+
+    .guest-notice p {
+        max-width: 700px;
+        margin: 10px auto 17px;
+        color: var(--rental-muted);
+        line-height: 1.7;
+    }
+
+    .guest-catalog-note {
+        margin-top: 20px;
+        text-align: center;
+        color: var(--rental-muted);
         font-size: 13px;
-        margin-top: 10px;
+    }
+
+    .rental-calendar-note {
+        margin-top: 12px;
+        color: var(--rental-muted);
+        font-size: 13px;
+    }
+
+    /* RESPONSIVE */
+    @media (max-width: 1050px) {
+        .navbar .nav-container {
+            flex-wrap: wrap;
+            justify-content: center;
+            padding: 15px 20px;
+        }
+
+        .navbar .nav-menu {
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .navbar .nav-actions {
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .rental-page {
+            padding-top: 170px;
+        }
     }
 
     @media (max-width: 700px) {
+        .rental-container {
+            width: 92%;
+        }
+
         .rental-page {
-            padding-top: 105px;
+            padding-top: 150px;
         }
 
         .rental-hero {
-            padding: 30px 24px;
+            padding: 34px 25px;
+        }
+
+        .rental-hero::before {
+            right: 10px;
+            font-size: 90px;
         }
 
         .rental-panel {
@@ -372,15 +560,26 @@
         .rental-item-grid {
             grid-template-columns: 1fr;
         }
+
+        .navbar .nav-menu {
+            gap: 12px;
+        }
+
+        .navbar .nav-link {
+            font-size: 14px;
+        }
     }
 </style>
 @endpush
 
 @section('content')
+
 <header class="navbar">
     <div class="nav-container">
         <a href="{{ route('beranda') }}" class="logo">
-            <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar Tri Arga" class="logo-img">
+            <img src="{{ asset('images/logo.png') }}"
+                 alt="Logo Sanggar Tri Arga"
+                 class="logo-img">
             <span>SANGGAR <strong>TRIARGA</strong></span>
         </a>
 
@@ -395,15 +594,25 @@
 
         <div class="nav-actions">
             @auth
-                <span style="color:white;">{{ auth()->user()->name }}</span>
+                <span style="color:white;">
+                    {{ auth()->user()->name }}
+                </span>
+
                 @if (auth()->user()->role === 'customer')
-                    <a href="{{ route('pesanan.index') }}" class="btn-small btn-yellow">Pesanan Saya</a>
+                    <a href="{{ route('pesanan.index') }}" class="btn-small btn-yellow">
+                        Pesanan Saya
+                    </a>
                 @else
-                    <a href="{{ route('dashboard.' . auth()->user()->role) }}" class="btn-small btn-yellow">Dashboard</a>
+                    <a href="{{ route('dashboard.' . auth()->user()->role) }}" class="btn-small btn-yellow">
+                        Dashboard
+                    </a>
                 @endif
+
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
-                    <button type="submit" class="btn-small btn-yellow" style="border:0;cursor:pointer;">Keluar</button>
+                    <button type="submit" class="btn-small btn-yellow" style="border:0;cursor:pointer;">
+                        Keluar
+                    </button>
                 </form>
             @else
                 <a href="{{ route('login') }}" class="btn-small btn-yellow">Masuk</a>
@@ -417,36 +626,58 @@
     <div class="rental-container">
 
         <section class="rental-hero">
-            <span class="eyebrow">SANGGAR TRI ARGA</span>
+            <span class="rental-eyebrow">SANGGAR TRI ARGA</span>
             <h1>Rental Kostum dan Alat Musik</h1>
             <p>
-                Lengkapi kebutuhan pertunjukan dan acara budaya dengan pilihan
-                kostum serta alat musik dari Sanggar Tri Arga.
-                Pilih barang, tentukan tanggal, dan ajukan penyewaanmu.
+                Lengkapi kebutuhan pertunjukan dan acara budaya
+                dengan pilihan kostum serta alat musik dari
+                Sanggar Tri Arga. Pilih barang dan ajukan penyewaanmu.
             </p>
         </section>
 
-        @if (session('status'))
-            <div class="rental-alert rental-success">{{ session('status') }}</div>
-        @endif
+        @auth
+            @if (session('status'))
+                <div class="rental-alert rental-success">
+                    {{ session('status') }}
+                </div>
+            @endif
 
-        @if ($errors->any())
-            <div class="rental-alert rental-error">
-                <strong>Periksa kembali data pesananmu:</strong>
-                <ul style="padding-left:20px; margin-top:6px;">
-                    @foreach ($errors->all() as $galat)
-                        <li>{{ $galat }}</li>
-                    @endforeach
-                </ul>
+            @if ($errors->any())
+                <div class="rental-alert rental-error">
+                    <strong>Periksa kembali data pesananmu:</strong>
+                    <ul style="padding-left:20px;margin-top:6px;">
+                        @foreach ($errors->all() as $galat)
+                            <li>{{ $galat }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+        @endauth
+
+        @guest
+            <div class="guest-notice">
+                <strong>Selamat datang di katalog rental Sanggar Tri Arga!</strong>
+                <p>
+                    Silakan lihat koleksi kostum dan alat musik yang tersedia.
+                    Untuk melihat harga, mengecek ketersediaan, dan melakukan
+                    pemesanan, silakan login terlebih dahulu.
+                </p>
+                <a href="{{ route('login') }}" class="guest-login">
+                    Masuk untuk Rental
+                </a>
             </div>
-        @endif
+        @endguest
 
-        <form method="POST" action="{{ route('rental.store') }}" id="formRental" enctype="multipart/form-data">
+        @auth
+        <form method="POST"
+              action="{{ route('rental.store') }}"
+              id="formRental"
+              enctype="multipart/form-data">
             @csrf
 
             <section class="rental-section">
                 <div class="rental-heading">
-                    <span class="section-label">01 — PERIODE PENYEWAAN</span>
+                    <span class="rental-section-label">01 — PERIODE PENYEWAAN</span>
                     <h2>Tentukan Tanggal Rental</h2>
                     <p>Harga dihitung per unit per hari, termasuk tanggal mulai dan selesai.</p>
                 </div>
@@ -455,78 +686,95 @@
                     <div class="rental-grid">
                         <div class="rental-field">
                             <label for="start_date">Tanggal mulai sewa</label>
-                            <input type="date" id="start_date" name="start_date"
-                                value="{{ old('start_date', $mulai) }}"
-                                min="{{ \Carbon\Carbon::now('Asia/Jakarta')->toDateString() }}" required>
+                            <input type="date"
+                                   id="start_date"
+                                   name="start_date"
+                                   value="{{ old('start_date', $mulai) }}"
+                                   min="{{ \Carbon\Carbon::now('Asia/Jakarta')->toDateString() }}"
+                                   required>
                         </div>
 
                         <div class="rental-field">
                             <label for="end_date">Tanggal selesai sewa</label>
-                            <input type="date" id="end_date" name="end_date"
-                                value="{{ old('end_date', $selesai) }}"
-                                min="{{ $mulai }}" required>
+                            <input type="date"
+                                   id="end_date"
+                                   name="end_date"
+                                   value="{{ old('end_date', $selesai) }}"
+                                   min="{{ $mulai }}"
+                                   required>
                         </div>
                     </div>
                 </div>
             </section>
+        @endauth
 
-            <section class="rental-section">
-                <div class="rental-heading">
-                    <span class="section-label">02 — PILIHAN BARANG</span>
-                    <h2>Katalog Rental</h2>
-                    <p>Pilih barang yang ingin disewa. Kamu bisa memilih lebih dari satu barang.</p>
-                </div>
+        <section class="rental-section">
+            <div class="rental-heading">
+                <span class="rental-section-label">02 — PILIHAN BARANG</span>
+                <h2>Katalog Rental</h2>
+                <p>
+                    @auth
+                        Pilih barang yang ingin disewa. Kamu bisa memilih lebih dari satu barang.
+                    @else
+                        Berikut koleksi kostum dan alat musik dari Sanggar Tri Arga.
+                    @endauth
+                </p>
+            </div>
 
-                <div class="rental-item-grid">
-                    @forelse ($barang as $b)
-                        <article class="rental-item {{ (int) $b['tersedia'] <= 0 ? 'rental-item-unavailable' : '' }}">
-                            <div class="rental-item-image">
-                                @if (!empty($b['image_url']))
-                                    <img
-                                        src="{{ \Illuminate\Support\Str::startsWith($b['image_url'], ['http://', 'https://']) ? $b['image_url'] : asset($b['image_url']) }}"
-                                        alt="{{ $b['name'] }}"
-                                        onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                                    <span class="rental-image-placeholder" style="display:none;">✦</span>
-                                @else
-                                    <span class="rental-image-placeholder">✦</span>
-                                @endif
+            <div class="rental-item-grid">
+                @forelse ($barang as $b)
+                    @php
+                        $tersedia = (int) ($b['tersedia'] ?? 0);
+                    @endphp
+
+                    <article class="rental-item @auth {{ $tersedia <= 0 ? 'rental-item-unavailable' : '' }} @endauth">
+                        <div class="rental-item-image">
+                            @if (!empty($b['image_url']))
+                                <img
+                                    src="{{ \Illuminate\Support\Str::startsWith($b['image_url'], ['http://', 'https://']) ? $b['image_url'] : asset($b['image_url']) }}"
+                                    alt="{{ $b['name'] }}"
+                                    onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+                                <span class="rental-image-placeholder" style="display:none;">✦</span>
+                            @else
+                                <span class="rental-image-placeholder">✦</span>
+                            @endif
+                        </div>
+
+                        <div class="rental-item-content">
+                            <div class="rental-item-top">
+                                @auth
+                                    <input type="checkbox"
+                                           name="items[{{ $loop->index }}][pilih]"
+                                           value="1"
+                                           data-id="{{ $b['id'] }}"
+                                           data-ids='@json($b["ids"])'
+                                           id="b{{ $b['id'] }}"
+                                           @checked($tersedia > 0 && old('items.' . $loop->index . '.pilih'))
+                                           @disabled($tersedia <= 0)>
+                                @endauth
+
+                                <div>
+                                    <label @auth for="b{{ $b['id'] }}" @endauth class="rental-item-name">
+                                        {{ $b['name'] }}
+                                    </label>
+                                    <span class="rental-category">
+                                        {{ ucfirst(str_replace('_', ' ', $b['category'] ?? 'Barang')) }}
+                                    </span>
+                                </div>
                             </div>
 
-                            <div class="rental-item-content">
-                                <div class="rental-item-top">
-                                    <input type="checkbox"
-                                        name="items[{{ $loop->index }}][pilih]"
-                                        value="1"
-                                        data-id="{{ $b['id'] }}"
-                                        data-ids='@json($b["ids"])'
-                                        id="b{{ $b['id'] }}"
-                                        @checked((int) $b['tersedia'] > 0 && old('items.' . $loop->index . '.pilih'))
-                                        @disabled((int) $b['tersedia'] <= 0)>
+                            <p class="rental-description">
+                                {{ $b['description'] ?: 'Perlengkapan Sanggar Tri Arga.' }}
+                            </p>
 
-                                    <div>
-                                        <label for="b{{ $b['id'] }}" class="rental-item-name">
-                                            {{ $b['name'] }}
-                                        </label>
-
-                                        <span class="rental-category">
-                                            {{ ucfirst(str_replace('_', ' ', $b['category'] ?? 'Barang')) }}
-                                        </span>
-                                    </div>
-                                </div>
-
+                            @auth
                                 <p class="rental-price">
                                     Rp {{ number_format((float) $b['rental_price'], 0, ',', '.') }}/hari
                                 </p>
 
-                                @if (!empty($b['description']))
-                                    <p class="rental-description">{{ $b['description'] }}</p>
-                                @else
-                                    <p class="rental-description">Perlengkapan Sanggar Tri Arga.</p>
-                                @endif
-
-                                @if ((int) $b['tersedia'] > 0)
+                                @if ($tersedia > 0)
                                     <p class="rental-availability">
-                                        Tersedia {{ (int) $b['tersedia'] }} unit untuk tanggal ini
+                                        Tersedia {{ $tersedia }} unit untuk tanggal ini
                                     </p>
 
                                     @foreach ($b['ids'] as $unitIndex => $unitId)
@@ -561,27 +809,38 @@
                                         Tidak tersedia untuk tanggal ini
                                     </p>
                                 @endif
-                            </div>
-                        </article>
-                    @empty
-                        <div class="rental-panel">
-                            Belum ada barang yang tersedia untuk disewakan.
+                            @endauth
                         </div>
-                    @endforelse
-                </div>
-            </section>
+                    </article>
+                @empty
+                    <div class="rental-panel">
+                        Belum ada barang yang tersedia untuk disewakan.
+                    </div>
+                @endforelse
+            </div>
 
+            @guest
+                <p class="guest-catalog-note">
+                    Ingin mengetahui harga dan menyewa barang? Silakan login terlebih dahulu.
+                </p>
+            @endguest
+        </section>
+
+        @auth
             <section class="rental-section">
                 <div class="rental-heading">
-                    <span class="section-label">03 — DETAIL PESANAN</span>
+                    <span class="rental-section-label">03 — DETAIL PESANAN</span>
                     <h2>Lengkapi Pesanan</h2>
                 </div>
 
                 <div class="rental-panel">
                     <div class="rental-field">
                         <label for="notes">Catatan tambahan (opsional)</label>
-                        <textarea id="notes" name="notes" rows="3" maxlength="1000"
-                            placeholder="Contoh: barang akan diambil sendiri di sanggar">{{ old('notes') }}</textarea>
+                        <textarea id="notes"
+                                  name="notes"
+                                  rows="3"
+                                  maxlength="1000"
+                                  placeholder="Contoh: barang akan diambil sendiri di sanggar">{{ old('notes') }}</textarea>
                     </div>
 
                     <div class="rental-grid" style="margin-top:18px;">
@@ -596,20 +855,27 @@
 
                         <div class="rental-field">
                             <label for="dp_amount">Nominal DP (kosongkan untuk DP minimal)</label>
-                            <input type="number" id="dp_amount" name="dp_amount"
-                                value="{{ old('dp_amount') }}" min="1" step="500" placeholder="Nominal DP">
+                            <input type="number"
+                                   id="dp_amount"
+                                   name="dp_amount"
+                                   value="{{ old('dp_amount') }}"
+                                   min="1"
+                                   step="500"
+                                   placeholder="Nominal DP">
                         </div>
                     </div>
 
                     <div class="rental-field" style="margin-top:18px;">
-                        <label for="proof">Bukti pembayaran DP (jpg/png/webp/pdf, maksimal 5 MB)</label>
-                        <input type="file" id="proof" name="proof"
-                            accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf" required>
+                        <label for="proof">Bukti pembayaran DP (jpg/png/webp/pdf, maksimal 10 MB)</label>
+                        <input type="file"
+                               id="proof"
+                               name="proof"
+                               accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf"
+                               required>
                     </div>
 
                     <div class="rental-summary" id="ringkasan">
                         <h3>Ringkasan Penyewaan</h3>
-
                         <div class="rental-table-wrap">
                             <table class="rental-table">
                                 <thead>
@@ -631,7 +897,8 @@
                             Total: <strong id="total">Rp 0</strong>
                         </p>
                         <p class="rental-total" style="font-size:14px;">
-                            DP minimal: <strong id="dpmin" style="font-size:17px;">Rp 0</strong>
+                            DP minimal:
+                            <strong id="dpmin" style="font-size:17px;">Rp 0</strong>
                         </p>
                     </div>
 
@@ -646,7 +913,7 @@
 
         <section class="rental-section">
             <div class="rental-heading">
-                <span class="section-label">04 — INFORMASI KETERSEDIAAN</span>
+                <span class="rental-section-label">04 — INFORMASI KETERSEDIAAN</span>
                 <h2>Kalender Kuota Rental</h2>
                 <p>Informasi penggunaan kuota rental untuk 14 hari ke depan.</p>
             </div>
@@ -665,14 +932,18 @@
                         <tbody>
                             @forelse ($kuota as $k)
                                 <tr>
-                                    <td>{{ \Carbon\Carbon::parse($k['quota_date'])->locale('id')->translatedFormat('d M Y') }}</td>
+                                    <td>
+                                        {{ \Carbon\Carbon::parse($k['quota_date'])->locale('id')->translatedFormat('d M Y') }}
+                                    </td>
                                     <td>{{ $k['booked_units'] }}</td>
                                     <td>{{ $k['max_units'] }}</td>
                                     <td>
                                         @if ($k['is_full'])
                                             <span style="color:#a52a2a;font-weight:700;">Penuh</span>
                                         @else
-                                            <span style="color:#286b43;font-weight:700;">{{ $k['available_units'] }} unit</span>
+                                            <span style="color:#286b43;font-weight:700;">
+                                                {{ $k['available_units'] }} unit
+                                            </span>
                                         @endif
                                     </td>
                                 </tr>
@@ -689,10 +960,14 @@
                 </p>
             </div>
         </section>
+        @endauth
+
     </div>
 </main>
+
 @endsection
 
+@auth
 @push('scripts')
 <script>
     const csrf = '{{ csrf_token() }}';
@@ -720,6 +995,7 @@
             const id = c.dataset.id;
             const qty = form.querySelector(`input[type="number"][data-qty="${id}"]`);
             const jumlah = c.checked ? Math.max(1, Number(qty?.value || 1)) : 0;
+            if (qty) qty.disabled = !c.checked;
 
             form.querySelectorAll(`input[data-unit-card="${id}"]`).forEach(input => {
                 const index = Number(input.dataset.unitIndex);
@@ -781,6 +1057,7 @@
                 cell.textContent = data.message || 'Barang tidak tersedia untuk tanggal tersebut.';
                 row.appendChild(cell);
                 el.appendChild(row);
+
                 document.getElementById('total').textContent = 'Rp 0';
                 document.getElementById('dpmin').textContent = 'Rp 0';
                 return;
@@ -813,7 +1090,7 @@
             document.getElementById('dp_amount').min = q.min_dp_amount;
 
         } catch (error) {
-            el.textContent = '';
+            el.innerHTML = '';
             const row = document.createElement('tr');
             const cell = document.createElement('td');
             cell.colSpan = 3;
@@ -842,14 +1119,11 @@
     const rentalSelectionKey = 'rental_selection';
 
     function simpanPilihanRental() {
-        const pilihan = itemTerpilih();
-
-        sessionStorage.setItem(rentalSelectionKey, JSON.stringify(pilihan));
+        sessionStorage.setItem(rentalSelectionKey, JSON.stringify(itemTerpilih()));
     }
 
     function pulihkanPilihanRental() {
         const tersimpan = sessionStorage.getItem(rentalSelectionKey);
-
         if (!tersimpan) return;
 
         sessionStorage.removeItem(rentalSelectionKey);
@@ -902,7 +1176,6 @@
         const url = new URL(window.location.href);
         url.searchParams.set('start_date', mulai);
         url.searchParams.set('end_date', selesai);
-
         window.location.assign(url.toString());
     }
 
@@ -933,9 +1206,8 @@
             const cek = kartu.querySelector('input[type="checkbox"]');
 
             if (cek && !cek.checked) {
-                kartu.querySelectorAll('input:not([type="checkbox"])').forEach(input => {
-                    input.removeAttribute('name');
-                });
+                kartu.querySelectorAll('input:not([type="checkbox"])')
+                    .forEach(input => input.removeAttribute('name'));
             }
         });
 
@@ -947,3 +1219,4 @@
     aktifkanQty();
 </script>
 @endpush
+@endauth

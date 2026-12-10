@@ -41,7 +41,6 @@
                     <label>
                         <input type="checkbox" id="rememberMe" name="remember" value="1"> Ingat Saya (Remember Me)
                     </label>
-                    <a href="#" onclick="alert('Fitur Lupa Password akan segera dihubungkan ke backend database.')">Lupa Password?</a>
                 </div>
 
                 <button type="submit" class="btn-auth">Masuk</button>

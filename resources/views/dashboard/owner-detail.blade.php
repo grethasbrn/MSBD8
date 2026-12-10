@@ -1,697 +1,300 @@
-
 @extends('layouts.app')
 
-@section('title', 'Detail Pesanan ' . $order->code)
+@section('title', 'Detail Pesanan ' . $order->code . ' - Owner')
 
 @push('styles')
 <style>
+:root{--maroon:#681d25;--maroon-dark:#4a1219;--gold:#d4af37;--cream:#faf6eb;--text:#292522;--muted:#898176;--border:#eee5d5}
+*{box-sizing:border-box}
+.owner-dashboard{background:var(--cream);min-height:100vh;color:var(--text);font-family:Georgia,serif}
+.od-topbar{height:76px;background:var(--maroon);border-bottom:3px solid var(--gold);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 35px;position:sticky;top:0;z-index:100}
+.od-brand{display:flex;align-items:center;gap:12px}
+.od-brand img{width:48px;height:48px;object-fit:contain;background:#fff;border-radius:6px}
+.od-brand small{color:var(--gold);display:block;font-size:12px;letter-spacing:1px}
+.od-brand strong{font-size:19px;color:#fff}
+.od-top-right{display:flex;align-items:center;gap:20px}
+.od-top-right span{font-size:14px;font-weight:bold}
+.od-logout{background:transparent;color:#fff;border:1px solid #b98b8b;border-radius:8px;padding:10px 18px;cursor:pointer;font-family:inherit;font-size:13px}
+.od-logout:hover{background:#fff;color:var(--maroon)}
+.od-layout{display:flex;min-height:calc(100vh - 76px)}
+.od-sidebar{width:230px;flex-shrink:0;background:#fffaf0;border-right:1px solid var(--border);padding:28px 15px}
+.od-menu-title{color:#a49a87;font-size:12px;font-weight:bold;letter-spacing:1.5px;margin:0 14px 20px}
+.od-menu{display:flex;flex-direction:column;gap:8px}
+.od-menu a{display:flex;align-items:center;gap:13px;padding:16px 15px;text-decoration:none;color:#665e54;font-size:14px;border-radius:10px;transition:.2s}
+.od-menu a:hover,.od-menu a.active{background:var(--maroon);color:#fff}
+.od-menu-icon{width:20px;text-align:center;font-size:16px}
+.od-content{flex:1;min-width:0;padding:32px 35px 45px}
+.od-page-heading{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:25px;flex-wrap:wrap}
+.od-page-heading h1{color:var(--maroon-dark);font-size:30px;margin:0 0 9px;font-weight:bold}
+.od-page-heading p{color:var(--muted);font-size:14px;margin:0;line-height:1.6}
+.od-eyebrow{color:#a57b1d;font-size:12px;letter-spacing:1.5px;font-weight:bold;margin-bottom:9px}
+.od-heading-actions{display:flex;gap:9px;flex-wrap:wrap}
+.od-alert{padding:14px 18px;border-radius:9px;margin-bottom:17px;background:#e8f4e9;color:#28643b;border-left:4px solid #4a9a5e;font-size:14px}
+.od-alert.error{background:#f9e9e7;color:#842b27;border-left-color:#b83d36}
 
-:root {
-    --owner-maroon: #4a1215;
-    --owner-dark: #2c0a0c;
-    --owner-gold: #d4af37;
-    --owner-cream: #fcf9f2;
-    --owner-border: #eadfc8;
-    --owner-text: #302725;
-    --owner-muted: #817772;
-    --owner-green: #276738;
-    --owner-red: #a33b3b;
-}
+.od-panel{background:#fff;border:1px solid var(--border);border-radius:14px;padding:22px;box-shadow:0 4px 15px rgba(74,18,21,.045);min-width:0;margin-bottom:22px}
+.od-panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.od-panel-heading h2{font-size:22px;color:var(--maroon-dark);margin:0}
+.od-muted{color:var(--muted);font-size:13px;line-height:1.7;margin:6px 0 0}
+.od-count{background:#f7efd9;color:#896a20;padding:8px 13px;border-radius:30px;font-size:12px;font-weight:bold}
 
-.owner-page,
-.wrap {
-    color: var(--owner-text);
-}
+/* BARIS DETAIL */
+.detail-list{margin-top:14px}
+.detail-row{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;padding:13px 0;border-bottom:1px solid #f1eee8;font-size:14px}
+.detail-row:last-child{border-bottom:0}
+.detail-label{color:var(--muted);flex:0 0 150px}
+.detail-value{text-align:right;font-weight:bold;overflow-wrap:anywhere}
+.money-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-top:16px}
+.money-item{background:#fcf9f2;border:1px solid #eee8dc;border-radius:12px;padding:16px}
+.money-item small{display:block;color:var(--muted);font-size:12px;margin-bottom:7px}
+.money-item strong{font-size:19px;color:var(--maroon-dark)}
 
-.owner-page {
-    max-width: 1160px;
-    margin: 32px auto;
-    padding: 0 20px 42px;
-}
+.addon-list{margin-top:14px;padding:16px;border:1px solid #eee8dc;border-radius:12px;background:#fcf9f2}
+.addon-list h3{margin:0 0 8px;font-size:15px;color:var(--maroon)}
+.addon-item{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #eee8dc;font-size:14px}
+.addon-item:last-child{border-bottom:0}
+.addon-item strong{color:var(--maroon);white-space:nowrap}
 
-.owner-page h1,
-.wrap h1 {
-    color: var(--owner-maroon);
-    font-weight: 800;
-    letter-spacing: -.5px;
-}
+/* STATUS & TIPE */
+.status-pill{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border-radius:30px;font-size:11px;font-weight:bold;white-space:nowrap;background:#f1eee8;color:#5c5145}
+.status-pending,.status-pending_verification{background:#fff2d5;color:#875d0b}
+.status-verified,.status-approved{background:#e4f3e8;color:#27623a}
+.status-rejected,.status-cancelled{background:#fbe8e5;color:#a12f25}
+.status-completed{background:#e8edf5;color:#334b70}
+.type-pill{display:inline-block;padding:6px 11px;border-radius:7px;font-size:11px;font-weight:bold;white-space:nowrap;background:#f1eee8;color:#5c5145}
+.type-rental{background:#e8edf5;color:#334b70}
 
-.owner-page h2,
-.owner-page h3,
-.wrap h3 {
-    color: var(--owner-maroon);
-}
+/* RENTAL */
+.rental-item{border:1px solid #eee8dc;border-radius:12px;padding:16px;margin-top:14px;background:#fff}
+.rental-item h3{margin:0 0 10px;font-size:17px;color:var(--maroon-dark)}
+.rental-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;font-size:13px;color:var(--muted)}
+.rental-meta b{color:var(--text)}
+.history{padding:12px 14px;margin-top:10px;background:#faf6f1;border:1px solid #eee4d9;border-radius:10px;font-size:13px}
+.history .sub-text{margin-top:4px}
+.sub-text{display:block;color:#93887f;font-size:12px;margin-top:5px}
+.return-form hr{border:0;border-top:1px solid #eee8dc;margin:24px 0}
+.return-form h3{color:var(--maroon-dark);font-size:18px;margin:0 0 6px}
+.return-box{border:1px solid #eee8dc;border-radius:12px;padding:16px;margin-top:14px;background:#fcf9f2}
+.return-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:10px 0}
+.field label{display:block;font-size:13px;font-weight:bold;color:#493b37;margin:0 0 6px}
+.field input,.field select,.field textarea{width:100%;padding:11px 13px;border:1px solid #d9cdb6;border-radius:9px;background:#fff;font:inherit;font-size:14px;color:var(--text)}
+.field input:focus,.field select:focus{outline:none;border-color:var(--maroon);box-shadow:0 0 0 3px rgba(104,29,37,.10)}
 
-.owner-page p,
-.wrap p {
-    line-height: 1.65;
-}
+/* PEMBAYARAN */
+.od-table-wrap{overflow-x:auto;margin-top:18px;border:1px solid #eee8dc;border-radius:10px}
+.od-table{width:100%;min-width:760px;border-collapse:collapse}
+.od-table th{background:#fcf9f2;color:var(--maroon-dark);padding:15px;font-size:12px;text-transform:uppercase;letter-spacing:.7px;text-align:left;white-space:nowrap}
+.od-table td{padding:16px 15px;border-bottom:1px solid #f0ece5;font-size:14px;vertical-align:top}
+.od-table tbody tr:last-child td{border-bottom:0}
+.proof-link{color:var(--maroon);font-weight:bold;text-decoration:underline;font-size:13px}
+.pay-actions{display:flex;flex-direction:column;gap:8px;min-width:230px}
+.pay-actions form{display:flex;gap:7px;flex-wrap:wrap}
+.pay-actions input[name="reason"]{flex:1;min-width:130px;padding:9px 11px;border:1px solid #d9cdb6;border-radius:8px;font:inherit;font-size:13px}
 
-.owner-page .page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    flex-wrap: wrap;
-    margin-bottom: 26px;
-}
+/* TOMBOL */
+.od-btn{display:inline-flex;justify-content:center;align-items:center;padding:10px 14px;border-radius:8px;font-family:inherit;font-size:12px;font-weight:bold;text-decoration:none;cursor:pointer;border:1px solid transparent;transition:.2s;white-space:nowrap}
+.od-btn:hover{transform:translateY(-2px);filter:brightness(.95)}
+.od-btn-maroon{background:var(--maroon);color:#fff}
+.od-btn-red{background:#b6382e;color:#fff}
+.od-btn-outline{background:#fff;color:var(--maroon);border-color:#e0d3b8}
+.od-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.od-empty{text-align:center;padding:35px 15px;color:var(--muted);font-size:14px;background:#fcf9f2;border-radius:10px;margin-top:16px}
+.korlap-box{margin-top:14px;padding:16px;background:#fcf9f2;border:1px solid #eee8dc;border-radius:12px;font-size:14px}
+.korlap-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:16px}
+.korlap-form .field{flex:1;min-width:220px}
 
-.owner-page .page-header h1 {
-    margin: 0 0 7px;
+@media(max-width:1100px){.od-content{padding:25px 20px}}
+@media(max-width:750px){
+ .od-topbar{padding:0 15px}.od-sidebar{width:75px;padding:20px 9px}.od-menu-title{display:none}
+ .od-menu a{justify-content:center;padding:15px 5px;font-size:0}.od-menu-icon{font-size:19px}
+ .od-content{padding:20px 13px}.od-page-heading h1{font-size:25px}.od-panel{padding:17px}
+ .money-grid{grid-template-columns:1fr}.return-row{grid-template-columns:1fr}
+ .detail-label{flex-basis:105px}
 }
-
-.owner-page .page-header p {
-    color: var(--owner-muted);
-    margin: 0;
-}
-
-.owner-page .panel,
-.owner-page .box,
-.owner-page .report-card,
-.wrap .panel,
-.wrap .box {
-    background: #fff;
-    border: 1px solid var(--owner-border);
-    border-radius: 16px;
-    padding: 22px;
-    margin: 18px 0;
-    box-shadow: 0 7px 22px rgba(44, 10, 12, .055);
-}
-
-.owner-page .panel h3,
-.wrap .panel h3 {
-    margin: 0 0 18px;
-    padding-bottom: 13px;
-    border-bottom: 1px solid #f0e8df;
-}
-
-.owner-page label,
-.wrap label {
-    display: block;
-    color: #493b37;
-    font-size: 14px;
-    font-weight: 650;
-    margin: 14px 0 7px;
-}
-
-.owner-page input:not([type="checkbox"]):not([type="radio"]),
-.owner-page select,
-.owner-page textarea,
-.wrap input:not([type="checkbox"]):not([type="radio"]),
-.wrap select,
-.wrap textarea {
-    width: 100%;
-    max-width: 100%;
-    box-sizing: border-box;
-    padding: 12px 14px;
-    border: 1px solid #ded3ca;
-    border-radius: 9px;
-    background: #fffdfa;
-    color: var(--owner-text);
-    font: inherit;
-    outline: none;
-}
-
-.owner-page input:focus,
-.owner-page select:focus,
-.owner-page textarea:focus,
-.wrap input:focus,
-.wrap select:focus,
-.wrap textarea:focus {
-    border-color: var(--owner-maroon);
-    box-shadow: 0 0 0 3px rgba(74, 18, 21, .10);
-}
-
-.owner-page textarea,
-.wrap textarea {
-    min-height: 95px;
-    resize: vertical;
-}
-
-.owner-page input[type="checkbox"] {
-    width: 17px;
-    height: 17px;
-    accent-color: var(--owner-maroon);
-    vertical-align: middle;
-}
-
-.owner-page button,
-.owner-page .btn,
-.owner-page a.btn,
-.wrap button,
-.wrap .btn,
-.wrap a.btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    border: 1px solid var(--owner-maroon);
-    border-radius: 9px;
-    padding: 11px 17px;
-    background: var(--owner-maroon);
-    color: #fff !important;
-    font-weight: 700;
-    text-decoration: none !important;
-    cursor: pointer;
-    transition: .18s ease;
-}
-
-.owner-page button:hover,
-.owner-page .btn:hover,
-.owner-page a.btn:hover,
-.wrap button:hover,
-.wrap .btn:hover,
-.wrap a.btn:hover {
-    background: var(--owner-dark);
-    border-color: var(--owner-dark);
-    transform: translateY(-1px);
-}
-
-.owner-page .btn.red,
-.owner-page button.red,
-.wrap .btn.red {
-    background: var(--owner-red);
-    border-color: var(--owner-red);
-}
-
-.owner-page .btn-outline,
-.owner-page a.btn-outline {
-    background: #fff !important;
-    color: var(--owner-maroon) !important;
-}
-
-.owner-page a:not(.btn):not(.btn-outline),
-.wrap a:not(.btn):not(.btn-outline) {
-    color: var(--owner-maroon);
-    font-weight: 650;
-    text-decoration: none;
-}
-
-.owner-page a:not(.btn):not(.btn-outline):hover,
-.wrap a:not(.btn):not(.btn-outline):hover {
-    text-decoration: underline;
-}
-
-.owner-page .muted,
-.wrap .muted {
-    color: var(--owner-muted);
-    font-size: 13px;
-}
-
-.owner-page .alert,
-.owner-page .status-message,
-.wrap .flash,
-.wrap .status-message {
-    border-radius: 10px;
-    padding: 13px 16px;
-    margin: 16px 0;
-}
-
-.owner-page .alert-danger {
-    color: #842b2b;
-    background: #fff0ef;
-    border: 1px solid #f1cfcb;
-}
-
-.owner-page .status-message,
-.wrap .flash,
-.wrap .status-message {
-    color: var(--owner-green);
-    background: #edf8ef;
-    border: 1px solid #d5ead9;
-}
-
-.owner-page table,
-.wrap table {
-    width: 100%;
-    border-collapse: collapse;
-}
-
-.owner-page th,
-.owner-page td,
-.wrap th,
-.wrap td {
-    padding: 13px 12px;
-    text-align: left;
-    border-bottom: 1px solid #eee8e2;
-    vertical-align: middle;
-}
-
-.owner-page th,
-.wrap th {
-    background: #f8f1ed;
-    color: var(--owner-maroon);
-    font-size: 13px;
-    font-weight: 750;
-}
-
-.owner-page td,
-.wrap td {
-    font-size: 14px;
-}
-
-.owner-page .actions,
-.wrap .actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-}
-
-.owner-page .row,
-.wrap .row {
-    padding: 13px 0;
-    border-bottom: 1px solid #f0eae5;
-    line-height: 1.7;
-}
-
-.owner-page .history {
-    padding: 14px 16px;
-    margin: 10px 0;
-    background: #faf6f1;
-    border: 1px solid #eee4d9;
-    border-radius: 10px;
-}
-
-.owner-page .return-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    padding: 12px 0;
-}
-
-.owner-page .return-row label {
-    margin-top: 4px;
-}
-
-.owner-page .empty {
-    text-align: center;
-    padding: 30px 15px;
-    color: var(--owner-muted);
-}
-
-.owner-page .status-pill {
-    display: inline-block;
-    padding: 5px 10px;
-    border-radius: 30px;
-    background: #f5eee9;
-    color: var(--owner-maroon);
-    font-size: 12px;
-    font-weight: 750;
-    white-space: nowrap;
-}
-
-.owner-page .report-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 17px;
-    margin: 24px 0;
-}
-
-.owner-page .report-card {
-    margin: 0;
-    min-width: 0;
-    border-top: 4px solid var(--owner-maroon);
-}
-
-.owner-page .report-card h3 {
-    color: var(--owner-muted);
-    font-size: 14px;
-    font-weight: 650;
-    margin: 0 0 12px;
-}
-
-.owner-page .report-card h2 {
-    color: var(--owner-maroon);
-    font-size: clamp(21px, 3vw, 29px);
-    overflow-wrap: anywhere;
-    margin: 0;
-}
-
-.owner-page .section-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 30px 0 12px;
-}
-
-.owner-page .section-heading h2 {
-    margin: 0;
-    font-size: 20px;
-}
-
-.owner-page .table-wrap {
-    overflow-x: auto;
-}
-
-@media (max-width: 700px) {
-    .owner-page {
-        margin-top: 20px;
-        padding-left: 13px;
-        padding-right: 13px;
-    }
-
-    .owner-page .panel,
-    .owner-page .box,
-    .owner-page .report-card,
-    .wrap .panel,
-    .wrap .box {
-        padding: 16px;
-    }
-
-    .owner-page .report-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .owner-page .return-row {
-        grid-template-columns: 1fr;
-    }
-
-    .owner-page table {
-        min-width: 720px;
-    }
-}
-
-.wrap.owner-page {
-    max-width: 1080px;
-}
-.wrap.owner-page > p:first-child {
-    margin-bottom: 20px;
-}
-.wrap.owner-page > p:first-child a {
-    display: inline-flex;
-    padding: 10px 15px;
-    border: 1px solid var(--owner-maroon);
-    border-radius: 9px;
-    color: var(--owner-maroon);
-    background: white;
-}
-.wrap.owner-page h1 {
-    margin: 8px 0 20px;
-}
-.wrap.owner-page .panel {
-    padding: 23px;
-}
-.wrap.owner-page .panel h3 {
-    font-size: 19px;
-}
-.wrap.owner-page .row h4 {
-    color: var(--owner-maroon);
-}
-.wrap.owner-page .actions form {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.wrap.owner-page .actions form input {
-    width: auto;
-    min-width: 170px;
-}
-.wrap.owner-page hr {
-    border: 0;
-    border-top: 1px solid #eee5dd;
-    margin: 22px 0;
-}
-.wrap.owner-page .return-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-}
-.wrap.owner-page .return-row input {
-    width: 100%;
-}
-.wrap.owner-page .flash {
-    color: var(--owner-green);
-    background: #edf8ef;
-    border: 1px solid #d5ead9;
-}
-@media (max-width: 650px) {
-    .wrap.owner-page {
-        padding-left: 13px;
-        padding-right: 13px;
-    }
-    .wrap.owner-page .panel {
-        padding: 16px;
-    }
-    .wrap.owner-page .return-row {
-        grid-template-columns: 1fr;
-    }
-}
-
-
-
-.wrap.owner-page .addon-list {
-    margin: 16px 0;
-    padding: 16px;
-    border: 1px solid #eadfc8;
-    border-radius: 12px;
-    background: #fcf9f2;
-}
-
-.wrap.owner-page .addon-list h4 {
-    margin: 0 0 10px;
-    color: #4a1215;
-}
-
-.wrap.owner-page .addon-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid #eadfc8;
-}
-
-.wrap.owner-page .addon-item:last-child {
-    border-bottom: 0;
-}
-
-.wrap.owner-page .addon-item strong {
-    color: #4a1215;
-    white-space: nowrap;
-}
-
-.wrap.owner-page > p:first-child a {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 10px 16px;
-    border: 1px solid #4a1215;
-    border-radius: 9px;
-    color: #4a1215;
-    background: #fff;
-    text-decoration: none;
-    font-weight: 700;
-}
-
-.wrap.owner-page > p:first-child a:hover {
-    color: #fff;
-    background: #4a1215;
-}
-
-@media (max-width: 600px) {
-    .wrap.owner-page .addon-item {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 4px;
-    }
-}
-
+@media(max-width:480px){.od-top-right span{display:none}.od-brand strong{font-size:15px}}
 </style>
-
 @endpush
 
 @section('content')
-<main class="wrap owner-page">
+@php
+    $labelJenis = [
+        'dp'               => 'DP Pesanan',
+        'pelunasan'        => 'Pelunasan Pesanan',
+        'rental_dp'        => 'DP Rental',
+        'rental_pelunasan' => 'Pelunasan Rental',
+    ];
+    $labelMetode = [
+        'transfer' => 'Transfer Bank',
+        'qris'     => 'QRIS',
+        'ewallet'  => 'Dompet Digital',
+        'tunai'    => 'Tunai',
+    ];
+    $labelBayar = [
+        'pending'  => 'Menunggu Verifikasi',
+        'verified' => 'Terverifikasi',
+        'rejected' => 'Ditolak',
+    ];
+    $labelOrder = [
+        'pending_verification' => 'Menunggu Verifikasi',
+        'approved'  => 'Disetujui',
+        'cancelled' => 'Dibatalkan',
+        'completed' => 'Selesai',
+        'rejected'  => 'Ditolak',
+    ];
+@endphp
 
-    <p>
-        <a href="{{ route('owner.pesanan.index') }}">
-            ← Daftar Pesanan
-        </a>
-    </p>
+<div class="owner-dashboard">
 
-    <h1>Pesanan {{ $order->code }}</h1>
-
-    @if(session('status') || session('success'))
-        <p class="flash">
-            {{ session('success') ?? session('status') }}
-        </p>
-    @endif
-
-    @if($errors->any())
-        <p class="flash">{{ $errors->first() }}</p>
-    @endif
-
-    {{-- DETAIL PESANAN --}}
-    <section class="panel">
-        <h3>Detail Pesanan</h3>
-
-        <div class="row">
-            Pelanggan: <b>{{ $order->customer->name }}</b>
+    <header class="od-topbar">
+        <div class="od-brand">
+            <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar">
+            <div>
+                <small>SANGGAR</small>
+                <strong>TRI ARGA</strong>
+            </div>
         </div>
-
-        @if($order->package)
-            <div class="row">
-                Paket: {{ $order->package->name }}
-            </div>
-
-            <div class="row">
-                Tanggal:
-                {{ $order->event_date
-                    ? \Carbon\Carbon::parse($order->event_date)->format('d F Y')
-                    : '-' }}
-                ·
-                {{ $order->event_time
-                    ? substr((string) $order->event_time, 0, 5)
-                    : 'Jam belum ditentukan' }}
-            </div>
-
-            <div class="row">
-                Lokasi: {{ $order->event_location ?: '-' }}
-            </div>
-        @else
-            <div class="row">
-                Jenis pesanan: <b>Rental Mandiri</b>
-            </div>
-        @endif
-
-        @if($order->addons->isNotEmpty())
-            <div class="addon-list">
-                <h4>Add-on Tambahan</h4>
-                @foreach($order->addons as $addon)
-                    <div class="addon-item">
-                        <span>{{ $addon->name }}</span>
-                        <strong>
-                            Rp {{ number_format((float) $addon->pivot->price_at_order, 0, ',', '.') }}
-                        </strong>
-                    </div>
-                @endforeach
-            </div>
-        @endif
-
-        <div class="row">
-            Catatan: {{ $order->notes ?: '-' }}
+        <div class="od-top-right">
+            <span>◉ &nbsp; Owner Sanggar</span>
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button class="od-logout" type="submit">Keluar</button>
+            </form>
         </div>
+    </header>
 
-        <div class="row">
-            Status:
-            <b>{{ str_replace('_', ' ', ucfirst($order->status)) }}</b>
-        </div>
+    <div class="od-layout">
 
-        <div class="row">
-            Total:
-            Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}
+        <aside class="od-sidebar">
+            <p class="od-menu-title">MENU UTAMA</p>
+            <nav class="od-menu">
+                <a href="{{ route('dashboard.owner') }}" class="{{ request()->routeIs('dashboard.owner') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▦</span> Dashboard
+                </a>
+                <a href="{{ route('owner.pesanan.index') }}" class="{{ request()->routeIs('owner.pesanan.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▤</span> Pesanan
+                </a>
+                <a href="{{ route('rental.katalog') }}" class="{{ request()->routeIs('rental.katalog') ? 'active' : '' }}">
+                    <span class="od-menu-icon">♧</span> Rental
+                </a>
+                <a href="{{ route('owner.pembayaran.index') }}" class="{{ request()->routeIs('owner.pembayaran.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▣</span> Pembayaran
+                </a>
+                <a href="{{ route('owner.laporan.index') }}" class="{{ request()->routeIs('owner.laporan.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▧</span> Laporan
+                </a>
+            </nav>
+        </aside>
 
-            · Sudah dibayar:
-            Rp {{ number_format($dibayar, 0, ',', '.') }}
+        <main class="od-content">
 
-            · Sisa:
-            Rp {{ number_format($sisa, 0, ',', '.') }}
-        </div>
-    </section>
+            <div class="od-page-heading">
+                <div>
+                    <div class="od-eyebrow">PANEL MANAJEMEN SANGGAR</div>
+                    <h1>Pesanan {{ $order->code }}</h1>
+                    <p>Detail pesanan, pembayaran, dan penugasan.</p>
+                </div>
 
-    {{-- DETAIL DAN PENGEMBALIAN RENTAL --}}
-    @if($order->package_id === null && $order->rentals->isNotEmpty())
-        <section class="panel">
-            <h3>Detail Rental dan Pengembalian Barang</h3>
+                <div class="od-heading-actions">
+                    <a href="{{ route('owner.pesanan.index') }}" class="od-btn od-btn-outline">← Daftar Pesanan</a>
+                    <a href="{{ route('owner.pembayaran.index') }}" class="od-btn od-btn-maroon">Verifikasi Pembayaran</a>
+                </div>
+            </div>
 
-            <p class="muted">
-                Catat jumlah barang berdasarkan kondisi saat dikembalikan.
-                Barang rusak dan hilang akan mengurangi stok rental.
-            </p>
+            @if(session('status') || session('success'))
+                <div class="od-alert">{{ session('success') ?? session('status') }}</div>
+            @endif
 
-            @foreach($order->rentals as $rental)
-                @php
-                    $sudahKembali = (int) $rental->returns->sum('quantity');
-                    $sisaKembali = max(
-                        (int) $rental->quantity - $sudahKembali,
-                        0
-                    );
+            @if($errors->any())
+                <div class="od-alert error">{{ $errors->first() }}</div>
+            @endif
 
-                    $namaBarang = $rental->item_name_snapshot
-                        ?? $rental->inventoryItem?->name
-                        ?? 'Barang tidak diketahui';
-                @endphp
+            {{-- DETAIL PESANAN --}}
+            <section class="od-panel">
+                <div class="od-panel-heading">
+                    <h2>Detail Pesanan</h2>
+                    <span class="status-pill status-{{ $order->status }}">
+                        {{ $labelOrder[$order->status] ?? str_replace('_', ' ', ucfirst($order->status)) }}
+                    </span>
+                </div>
 
-                <div class="row">
-                    <h4>{{ $namaBarang }}</h4>
-
-                    <div>
-                        Jumlah disewa:
-                        <b>{{ $rental->quantity }}</b>
+                <div class="detail-list">
+                    <div class="detail-row">
+                        <span class="detail-label">Pelanggan</span>
+                        <span class="detail-value">{{ $order->customer->name }}</span>
                     </div>
 
-                    <div>
-                        Periode:
-                        {{ \Carbon\Carbon::parse($rental->start_date)->format('d/m/Y') }}
-                        –
-                        {{ \Carbon\Carbon::parse($rental->end_date)->format('d/m/Y') }}
-                    </div>
+                    @if($order->package)
+                        <div class="detail-row">
+                            <span class="detail-label">Paket</span>
+                            <span class="detail-value">{{ $order->package->name }}</span>
+                        </div>
 
-                    <div>
-                        Sudah direkonsiliasi:
-                        <b>{{ $sudahKembali }}</b>
-                        dari {{ $rental->quantity }}
-                    </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Tanggal</span>
+                            <span class="detail-value">
+                                {{ $order->event_date ? \Carbon\Carbon::parse($order->event_date)->format('d F Y') : '-' }}
+                                ·
+                                {{ $order->event_time ? substr((string) $order->event_time, 0, 5) : 'Jam belum ditentukan' }}
+                            </span>
+                        </div>
 
-                    <div>
-                        Belum direkonsiliasi:
-                        <b>{{ $sisaKembali }}</b>
+                        <div class="detail-row">
+                            <span class="detail-label">Lokasi</span>
+                            <span class="detail-value">{{ $order->event_location ?: '-' }}</span>
+                        </div>
+                    @else
+                        <div class="detail-row">
+                            <span class="detail-label">Jenis pesanan</span>
+                            <span class="detail-value">Rental Mandiri</span>
+                        </div>
+                    @endif
+
+                    <div class="detail-row">
+                        <span class="detail-label">Catatan</span>
+                        <span class="detail-value">{{ $order->notes ?: '-' }}</span>
                     </div>
                 </div>
 
-                @if($rental->returns->isNotEmpty())
-                    <h4>Riwayat Pengembalian</h4>
-
-                    @foreach($rental->returns as $return)
-                        <div class="history">
-                            <b>{{ ucfirst($return->condition) }}</b>
-                            · Jumlah: {{ $return->quantity }}
-
-                            <div class="muted">
-                                Dicatat oleh:
-                                {{ $return->returnedBy->name ?? '-' }}
-                                ·
-                                {{ $return->returned_at
-                                    ? \Carbon\Carbon::parse($return->returned_at)->format('d/m/Y H:i')
-                                    : '-' }}
+                @if($order->addons->isNotEmpty())
+                    <div class="addon-list">
+                        <h3>Add-on Tambahan</h3>
+                        @foreach($order->addons as $addon)
+                            <div class="addon-item">
+                                <span>{{ $addon->name }}</span>
+                                <strong>Rp {{ number_format((float) $addon->pivot->price_at_order, 0, ',', '.') }}</strong>
                             </div>
-
-                            @if($return->notes)
-                                <div>
-                                    Catatan: {{ $return->notes }}
-                                </div>
-                            @endif
-                        </div>
-                    @endforeach
+                        @endforeach
+                    </div>
                 @endif
-            @endforeach
 
-            {{-- FORM PENCATATAN PENGEMBALIAN --}}
-            @if(
-                $order->status === 'approved' &&
-                $order->rentals->contains(function ($rental) {
-                    return (int) $rental->returns->sum('quantity')
-                        < (int) $rental->quantity;
-                 })
-            )
+                <div class="money-grid">
+                    <div class="money-item">
+                        <small>Total</small>
+                        <strong>Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</strong>
+                    </div>
+                    <div class="money-item">
+                        <small>Sudah dibayar</small>
+                        <strong>Rp {{ number_format($dibayar, 0, ',', '.') }}</strong>
+                    </div>
+                    <div class="money-item">
+                        <small>Sisa</small>
+                        <strong>Rp {{ number_format($sisa, 0, ',', '.') }}</strong>
+                    </div>
+                </div>
+            </section>
 
+            {{-- DETAIL DAN PENGEMBALIAN RENTAL --}}
+            @if($order->package_id === null && $order->rentals->isNotEmpty())
+                <section class="od-panel">
+                    <div class="od-panel-heading">
+                        <h2>Detail Rental dan Pengembalian</h2>
+                        <span class="od-count">{{ $order->rentals->count() }} barang</span>
+                    </div>
 
-                <hr>
-
-                <h4>Catat Pengembalian Barang</h4>
-
-                <p class="muted">
-                    Isi jumlah pada kondisi yang sesuai.
-                    Kosongkan jika tidak ada barang dalam kondisi tersebut.
-                </p>
-
-                <form method="POST"
-                      action="{{ route('owner.rental-returns.store', $order) }}">
-                    @csrf
+                    <p class="od-muted">
+                        Catat jumlah barang berdasarkan kondisi saat dikembalikan.
+                        Barang rusak dan hilang akan mengurangi stok rental.
+                    </p>
 
                     @foreach($order->rentals as $rental)
                         @php
@@ -706,221 +309,257 @@
                                 ?? 'Barang tidak diketahui';
                         @endphp
 
-                        @if($sisaKembali > 0)
-                            <div class="row">
-                                <b>{{ $namaBarang }}</b>
-                                <div class="muted">
-                                    Sisa yang belum direkonsiliasi: {{ $sisaKembali }}
+                        <div class="rental-item">
+                            <h3>{{ $namaBarang }}</h3>
+
+                            <div class="rental-meta">
+                                <div>Jumlah disewa: <b>{{ $rental->quantity }}</b></div>
+                                <div>
+                                    Periode:
+                                    <b>
+                                        {{ \Carbon\Carbon::parse($rental->start_date)->format('d/m/Y') }}
+                                        –
+                                        {{ \Carbon\Carbon::parse($rental->end_date)->format('d/m/Y') }}
+                                    </b>
                                 </div>
-
-                                @foreach([
-                                    'baik' => 'Baik',
-                                    'rusak' => 'Rusak',
-                                    'hilang' => 'Hilang',
-                                ] as $condition => $label)
-                                    @php
-                                        $index = $rentalIndex * 3
-                                            + $loop->index;
-                                    @endphp
-
-                                    <div class="return-row">
-                                        <div>
-                                            <label>{{ $label }}</label>
-                                            <input type="hidden"
-                                                   name="returns[{{ $index }}][order_rental_id]"
-                                                   value="{{ $rental->id }}">
-
-                                            <input type="hidden"
-                                                   name="returns[{{ $index }}][condition]"
-                                                   value="{{ $condition }}">
-
-                                            <input type="number"
-                                                   name="returns[{{ $index }}][quantity]"
-                                                   min="1"
-                                                   max="{{ $sisaKembali }}"
-                                                   placeholder="Jumlah {{ strtolower($label) }}">
-                                        </div>
-
-                                        <div>
-                                            <label>Catatan {{ strtolower($label) }}</label>
-                                            <input type="text"
-                                                   name="returns[{{ $index }}][notes]"
-                                                   maxlength="1000"
-                                                   placeholder="Opsional">
-                                        </div>
-                                    </div>
-                                @endforeach
+                                <div>Sudah direkonsiliasi: <b>{{ $sudahKembali }}</b> dari {{ $rental->quantity }}</div>
+                                <div>Belum direkonsiliasi: <b>{{ $sisaKembali }}</b></div>
                             </div>
-                        @endif
 
-                        @php
-                            $rentalIndex++;
-                        @endphp
+                            @foreach($rental->returns as $return)
+                                <div class="history">
+                                    <b>{{ ucfirst($return->condition) }}</b> · Jumlah: {{ $return->quantity }}
+                                    <span class="sub-text">
+                                        Dicatat oleh {{ $return->returnedBy->name ?? '-' }} ·
+                                        {{ $return->returned_at ? \Carbon\Carbon::parse($return->returned_at)->format('d/m/Y H:i') : '-' }}
+                                    </span>
+                                    @if($return->notes)
+                                        <span class="sub-text">Catatan: {{ $return->notes }}</span>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
                     @endforeach
 
-                    <div class="actions">
-                        <button type="submit"
-                                class="btn"
-                                onclick="return confirm('Simpan pencatatan pengembalian barang ini?')">
-                            Simpan Pengembalian
-                        </button>
-                    </div>
-                </form>
-            @elseif($order->status === 'completed')
-                <p class="flash">
-                    Seluruh barang rental sudah direkonsiliasi.
-                    Pesanan telah selesai.
-                </p>
-            @else
-                <p class="muted">
-                    Pengembalian dapat dicatat setelah pesanan disetujui.
-                </p>
+                    {{-- FORM PENCATATAN PENGEMBALIAN --}}
+                    @if(
+                        $order->status === 'approved' &&
+                        $order->rentals->contains(fn ($r) => (int) $r->returns->sum('quantity') < (int) $r->quantity)
+                    )
+                        <form method="POST" action="{{ route('owner.rental-returns.store', $order) }}" class="return-form">
+                            @csrf
+                            <hr>
+                            <h3>Catat Pengembalian Barang</h3>
+                            <p class="od-muted" style="margin-top:0;">
+                                Isi jumlah pada kondisi yang sesuai. Kosongkan jika tidak ada barang dalam kondisi tersebut.
+                            </p>
+
+                            @php $rentalIndex = 0; @endphp
+
+                            @foreach($order->rentals as $rental)
+                                @php
+                                    $sudahKembali = (int) $rental->returns->sum('quantity');
+                                    $sisaKembali = max((int) $rental->quantity - $sudahKembali, 0);
+                                    $namaBarang = $rental->inventoryItem?->name ?? $rental->item_name_snapshot;
+                                @endphp
+
+                                @if($sisaKembali > 0)
+                                    <div class="return-box">
+                                        <b>{{ $namaBarang }}</b>
+                                        <span class="sub-text">Sisa yang belum direkonsiliasi: {{ $sisaKembali }}</span>
+
+                                        @foreach(['baik' => 'Baik', 'rusak' => 'Rusak', 'hilang' => 'Hilang'] as $condition => $label)
+                                            @php $index = $rentalIndex * 3 + $loop->index; @endphp
+
+                                            <div class="return-row">
+                                                <div class="field">
+                                                    <label>{{ $label }}</label>
+                                                    <input type="hidden" name="returns[{{ $index }}][order_rental_id]" value="{{ $rental->id }}">
+                                                    <input type="hidden" name="returns[{{ $index }}][condition]" value="{{ $condition }}">
+                                                    <input type="number"
+                                                           name="returns[{{ $index }}][quantity]"
+                                                           min="1" max="{{ $sisaKembali }}"
+                                                           placeholder="Jumlah {{ strtolower($label) }}">
+                                                </div>
+
+                                                <div class="field">
+                                                    <label>Catatan {{ strtolower($label) }}</label>
+                                                    <input type="text"
+                                                           name="returns[{{ $index }}][notes]"
+                                                           maxlength="1000"
+                                                           placeholder="Opsional">
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @endif
+
+                                @php $rentalIndex++; @endphp
+                            @endforeach
+
+                            <div class="od-actions">
+                                <button type="submit" class="od-btn od-btn-maroon"
+                                        onclick="return confirm('Simpan pencatatan pengembalian barang ini?')">
+                                    Simpan Pengembalian
+                                </button>
+                            </div>
+                        </form>
+                    @elseif($order->status === 'completed')
+                        <div class="od-alert" style="margin-top:18px;margin-bottom:0;">
+                            Seluruh barang rental sudah direkonsiliasi. Pesanan telah selesai.
+                        </div>
+                    @else
+                        <p class="od-muted">Pengembalian dapat dicatat setelah pesanan disetujui.</p>
+                    @endif
+                </section>
             @endif
-        </section>
-    @endif
 
-    {{-- RIWAYAT PEMBAYARAN --}}
-    <section class="panel">
-        <h3>Riwayat Pembayaran</h3>
-
-        @forelse($order->payments as $p)
-            <div class="row">
-                <b>{{ strtoupper($p->type) }}</b>
-                · {{ $p->method }}
-                · Rp {{ number_format((float) $p->amount, 0, ',', '.') }}
-
-                <div class="muted">
-                    Status: {{ $p->status }}
+            {{-- RIWAYAT PEMBAYARAN --}}
+            <section class="od-panel">
+                <div class="od-panel-heading">
+                    <h2>Riwayat Pembayaran</h2>
+                    <span class="od-count">{{ $order->payments->count() }} transaksi</span>
                 </div>
 
-                @if($p->proof_path)
-                    <a target="_blank"
-                       rel="noopener"
-                       href="{{ $p->proof_url }}">
-                        Lihat bukti pembayaran
-                    </a>
+                @if($order->payments->isNotEmpty())
+                    <div class="od-table-wrap">
+                        <table class="od-table">
+                            <thead>
+                                <tr>
+                                    <th>Jenis</th>
+                                    <th>Metode</th>
+                                    <th>Nominal</th>
+                                    <th style="text-align:center;">Status</th>
+                                    <th>Bukti</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            @foreach($order->payments as $p)
+                                @php $isRental = in_array($p->type, ['rental_dp', 'rental_pelunasan'], true); @endphp
+                                <tr>
+                                    <td>
+                                        <span class="type-pill {{ $isRental ? 'type-rental' : '' }}">
+                                            {{ $labelJenis[$p->type] ?? strtoupper($p->type) }}
+                                        </span>
+                                    </td>
+                                    <td>{{ $labelMetode[$p->method ?? ''] ?? ucfirst($p->method ?? '-') }}</td>
+                                    <td style="font-weight:bold;white-space:nowrap;">
+                                        Rp {{ number_format((float) $p->amount, 0, ',', '.') }}
+                                    </td>
+                                    <td style="text-align:center;">
+                                        <span class="status-pill status-{{ $p->status }}">
+                                            {{ $labelBayar[$p->status] ?? ucfirst($p->status) }}
+                                        </span>
+                                        @if($p->status === 'rejected' && !empty($p->reject_reason))
+                                            <span class="sub-text">{{ $p->reject_reason }}</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if($p->proof_path)
+                                            <a class="proof-link" target="_blank" rel="noopener" href="{{ $p->proof_url }}">Lihat Bukti</a>
+                                        @else
+                                            <span class="sub-text">Belum ada</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if($p->status === 'pending' && $p->type === 'dp')
+                                            <div class="pay-actions">
+                                                <form method="POST" action="{{ route('owner.dp.setujui', $order) }}">
+                                                    @csrf
+                                                    <button class="od-btn od-btn-maroon"
+                                                            onclick="return confirm('Setujui bukti DP ini?')">Setujui DP</button>
+                                                </form>
+                                                <form method="POST" action="{{ route('owner.dp.tolak', $order) }}">
+                                                    @csrf
+                                                    <input name="reason" required placeholder="Alasan penolakan">
+                                                    <button class="od-btn od-btn-red">Tolak DP</button>
+                                                </form>
+                                            </div>
+
+                                        @elseif($p->status === 'pending' && $p->type === 'pelunasan')
+                                            <div class="pay-actions">
+                                                <form method="POST" action="{{ route('owner.pelunasan.verifikasi', $p) }}">
+                                                    @csrf
+                                                    <button class="od-btn od-btn-maroon">Verifikasi Pelunasan</button>
+                                                </form>
+                                                <form method="POST" action="{{ route('owner.pelunasan.tolak', $p) }}">
+                                                    @csrf
+                                                    <input name="reason" required placeholder="Alasan penolakan">
+                                                    <button class="od-btn od-btn-red">Tolak Pelunasan</button>
+                                                </form>
+                                            </div>
+
+                                        @elseif($p->status === 'pending' && $isRental)
+                                            <a class="od-btn od-btn-outline" href="{{ route('owner.pembayaran.index', ['jenis' => 'rental']) }}">
+                                                Verifikasi di halaman Pembayaran
+                                            </a>
+
+                                        @else
+                                            <span style="color:#aaa;">—</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @else
+                    <div class="od-empty">Belum ada pembayaran.</div>
                 @endif
+            </section>
 
-                @if($p->status === 'pending' && $p->type === 'dp')
-                    <div class="actions">
-                        <form method="POST"
-                              action="{{ route('owner.dp.setujui', $order) }}">
-                            @csrf
-
-                            <button class="btn"
-                                    onclick="return confirm('Setujui bukti DP ini?')">
-                                Setujui DP
-                            </button>
-                        </form>
-
-                        <form method="POST"
-                              action="{{ route('owner.dp.tolak', $order) }}">
-                            @csrf
-
-                            <input name="reason"
-                                   required
-                                   placeholder="Alasan penolakan">
-
-                            <button class="btn red">
-                                Tolak DP
-                            </button>
-                        </form>
+            {{-- PENUGASAN KORLAP DAN HONORARIUM UNTUK PESANAN ACARA --}}
+            @if($order->package_id !== null)
+                <section class="od-panel">
+                    <div class="od-panel-heading">
+                        <h2>Penugasan Korlap</h2>
                     </div>
 
-                @elseif($p->status === 'pending' && $p->type === 'pelunasan')
-                    <div class="actions">
-                        <form method="POST"
-                              action="{{ route('owner.pelunasan.verifikasi', $p) }}">
-                            @csrf
+                    @php
+                        $korlapAktif = $order->assignments->first(
+                            fn ($a) => $a->role === 'korlap'
+                                && in_array($a->status, ['diterima', 'ditawarkan'])
+                        );
+                    @endphp
 
-                            <button class="btn">
-                                Verifikasi Pelunasan
-                            </button>
-                        </form>
-
-                        <form method="POST"
-                              action="{{ route('owner.pelunasan.tolak', $p) }}">
-                            @csrf
-
-                            <input name="reason"
-                                   required
-                                   placeholder="Alasan penolakan">
-
-                            <button class="btn red">
-                                Tolak Pelunasan
-                            </button>
-                        </form>
+                    <div class="korlap-box">
+                        @if($korlapAktif)
+                            Korlap: <b>{{ $korlapAktif->user->name ?? '-' }}</b> ({{ $korlapAktif->status }})
+                        @else
+                            Belum ada Korlap yang ditugaskan.
+                        @endif
                     </div>
-                @endif
-            </div>
-        @empty
-            <p class="muted">Belum ada pembayaran.</p>
-        @endforelse
-    </section>
 
-    {{-- PENUGASAN KORLAP DAN HONORARIUM UNTUK PESANAN ACARA --}}
-    @if($order->package_id !== null)
-        <section class="panel">
-            <h3>Penugasan Korlap</h3>
+                    @if($korlapAktif)
+                        {{-- Korlap sudah ditugaskan: form pemilihan disembunyikan --}}
+                    @elseif($order->status === 'approved')
+                        <form method="POST" action="{{ route('owner.korlap.tugaskan', $order) }}" class="korlap-form">
+                            @csrf
+                            <div class="field">
+                                <label for="korlap_id">Pilih Korlap yang tersedia</label>
+                                <select name="korlap_id" id="korlap_id" required>
+                                    <option value="">-- Pilih Korlap --</option>
+                                    @foreach($korlapTersedia as $k)
+                                        <option value="{{ $k->id }}">{{ $k->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <button class="od-btn od-btn-maroon" style="padding:12px 18px;">Tugaskan Korlap</button>
+                        </form>
+                    @else
+                        <p class="od-muted">Korlap dapat ditugaskan setelah DP disetujui.</p>
+                    @endif
 
-            @php
-                $korlapAktif = $order->assignments->first(
-                    fn($a) => $a->role === 'korlap'
-                        && in_array($a->status, ['diterima', 'ditawarkan'])
-                );
-            @endphp
-
-            @if($korlapAktif)
-                <p>
-                    Korlap:
-                    <b>{{ $korlapAktif->user->name ?? '-' }}</b>
-                    ({{ $korlapAktif->status }})
-                </p>
-            @else
-                <p class="muted">
-                    Belum ada Korlap yang ditugaskan.
-                </p>
+                    <div class="od-actions">
+                        <a href="{{ route('owner.honorarium.index', $order->id) }}" class="od-btn od-btn-maroon">
+                            Kelola Honorarium
+                        </a>
+                    </div>
+                </section>
             @endif
 
-            @if($order->status === 'approved')
-                <form method="POST"
-                      action="{{ route('owner.korlap.tugaskan', $order) }}">
-                    @csrf
-
-                    <label for="korlap_id">
-                        Pilih Korlap yang tersedia
-                    </label>
-
-                    <br>
-
-                    <select name="korlap_id" id="korlap_id" required>
-                        <option value="">-- Pilih Korlap --</option>
-
-                        @foreach($korlapTersedia as $k)
-                            <option value="{{ $k->id }}">
-                                {{ $k->name }}
-                            </option>
-                        @endforeach
-                    </select>
-
-                    <button class="btn">
-                        Tugaskan Korlap
-                    </button>
-                </form>
-            @else
-                <p class="muted">
-                    Korlap dapat ditugaskan setelah DP disetujui.
-                </p>
-            @endif
-
-            <div style="margin-top: 20px;">
-                <a href="{{ route('owner.honorarium.index', $order->id) }}"
-                   class="btn">
-                    Kelola Honorarium
-                </a>
-            </div>
-        </section>
-    @endif
-
-</main>
+        </main>
+    </div>
+</div>
 @endsection

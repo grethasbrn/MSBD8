@@ -13,7 +13,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Throwable;
-
+use DomainException;
 /**
  * Alur rental untuk pelanggan dan staf:
  *   /rental                     : katalog barang + pilih tanggal sewa + ringkasan biaya
