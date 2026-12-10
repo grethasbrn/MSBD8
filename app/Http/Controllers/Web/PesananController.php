@@ -20,7 +20,28 @@ class PesananController extends Controller
     public function index(Request $request)
     {
         return view('pesanan.index', [
-            'pesanan' => DB::table('v_order_ringkas')->where('customer_id', $request->user()->id)->orderByDesc('id')->get(),
+            'pesanan' => DB::table('v_order_ringkas')
+                ->select('v_order_ringkas.*')
+                ->selectSub(
+                    DB::table('payments')
+                        ->select('status')
+                        ->whereColumn('order_id', 'v_order_ringkas.id')
+                        ->where('type', 'dp')
+                        ->orderByDesc('id')
+                        ->limit(1),
+                    'dp_status'
+                )
+                ->selectSub(
+                    DB::table('payments')
+                        ->select('reject_reason')
+                        ->whereColumn('order_id', 'v_order_ringkas.id')
+                        ->where('type', 'dp')
+                        ->orderByDesc('id')
+                        ->limit(1),
+                    'dp_reject_reason'
+                )
+                ->where('customer_id', $request->user()->id)
+                ->orderByDesc('id')->get(),
         ]);
     }
 

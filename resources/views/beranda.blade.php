@@ -17,6 +17,7 @@
                 <a href="#beranda" class="nav-link active">Beranda</a>
                 <a href="#paket" class="nav-link">Paket</a>
                 <a href="#barang" class="nav-link">Kostum dan Alat</a>
+                <a href="{{ route('rental.katalog') }}" class="nav-link">Rental</a>
                 <a href="#kalender" class="nav-link">Kalender</a>
                 <a href="#galeri" class="nav-link">Galeri</a>
             </nav>

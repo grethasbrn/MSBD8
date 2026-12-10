@@ -251,3 +251,67 @@
 .btn-wa:hover { background: #17713d; }
 .btn-lanjut:hover { background: var(--maroon-dark); }
 .judul-kecil { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: var(--gold); margin-bottom: 4px; }
+
+
+/* Tombol informasi pada tabel Pesanan Saya */
+.btn-info-pesanan {
+    display: inline-block;
+    padding: 7px 12px;
+    border: 1px solid var(--gold);
+    border-radius: 7px;
+    background: var(--maroon);
+    color: #fff !important;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.btn-info-pesanan:hover {
+    background: var(--maroon-dark);
+}
+
+/* Pop-up alasan penolakan DP */
+.modal-alasan-dp {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(13, 22, 38, .6);
+}
+.modal-alasan-dp.aktif {
+    display: flex;
+}
+.modal-alasan-dp-content {
+    width: min(420px, 100%);
+    padding: 24px;
+    border: 1px solid var(--gold);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 12px 35px rgba(0, 0, 0, .2);
+}
+.modal-alasan-dp-content h3 {
+    margin: 0 0 14px;
+    color: var(--maroon);
+    font-size: 18px;
+}
+.modal-alasan-dp-content p {
+    margin: 0 0 20px;
+    color: var(--navy);
+    font-size: 14px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+.btn-tutup-alasan {
+    padding: 9px 20px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--maroon);
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+}

@@ -10,6 +10,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Pencatatan pengembalian barang rental.
+ *
+ * Pengganti drop-in versi lama dengan signature yang sama — route yang sudah
+ * ada tidak perlu diubah. Tambahan: pemeriksaan hak akses (Owner, atau
+ * Korlap/Helper yang ditugaskan pada acara tersebut).
+ */
 class RentalReturnController extends Controller
 {
     public function store(
@@ -17,6 +24,12 @@ class RentalReturnController extends Controller
         Order $order,
         RentalReturnService $service
     ): RedirectResponse {
+        abort_unless(
+            $this->bolehMerekam($request->user(), $order),
+            404,
+            'Anda tidak berwenang merekam pengembalian untuk pesanan ini.'
+        );
+
         $data = $request->validate([
             'returns' => ['required', 'array', 'min:1'],
             'returns.*.order_rental_id' => [
@@ -89,5 +102,19 @@ class RentalReturnController extends Controller
                 'returns' => $e->getMessage(),
             ]);
         }
+    }
+
+    /** Owner, atau Korlap/Helper yang ditugaskan pada acara ini. */
+    private function bolehMerekam($user, Order $order): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $order->assignments()
+            ->where('user_id', $user->id)
+            ->whereIn('role', ['korlap', 'helper'])
+            ->where('status', 'diterima')
+            ->exists();
     }
 }

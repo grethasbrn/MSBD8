@@ -104,7 +104,7 @@
             </label>
             <label>Bukti pembayaran
                 <input class="rental-input" type="file" name="proof"
-                    accept=".jpg,.jpeg,.png,.webp,.pdf" required>
+                    accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf" required>
             </label>
             <small>Format JPG, JPEG, PNG, WEBP, atau PDF. Maksimal 5 MB.</small>
         </div>
