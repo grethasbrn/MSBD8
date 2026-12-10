@@ -1,0 +1,4439 @@
+========== 1. KODE KATALOG ==========
+
+===== FILE: app/Http/Controllers/Web/KatalogController.php =====
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Http\Controllers\Controller;
+use App\Models\InventoryItem;
+
+class KatalogController extends Controller
+{
+    public function alatMusik()
+    {
+        return $this->tampil(['alat_musik'], 'Katalog Alat Musik', 'Daftar Alat Musik Sanggar Tri Arga',
+            'Koleksi alat musik tradisional nusantara dan modern yang siap disewakan untuk melengkapi pementasan atau acara spesial Anda.');
+    }
+
+    public function kostum()
+    {
+        return $this->tampil(['kostum', 'aksesoris'], 'Katalog Kostum & Pakaian Adat', 'Katalog Kostum & Pakaian Adat',
+            'Koleksi lengkap pakaian tari dan aksesoris tradisional Minang, Mandailing, dan Aceh untuk pementasan.');
+    }
+
+    private function tampil(array $kategori, string $judulTab, string $judul, string $deskripsi)
+    {
+        $unit = InventoryItem::whereIn('category', $kategori)->orderBy('id')->get();
+
+        // Di database 1 baris = 1 unit fisik. Kelompokkan: sub-kelompok (urutan kemunculan) -> nama barang,
+        // lalu hitung stok. Barang bernama sama di sub-kelompok berbeda dihitung terpisah.
+        $kelompok = $unit->groupBy(fn ($i) => $i->subcategory ?? '')
+            ->map(fn ($isi, $namaKelompok) => (object) [
+                'judul'  => $namaKelompok !== '' ? $namaKelompok : null,
+                'barang' => $isi->groupBy('name')->map(function ($u, $nama) {
+                    $contoh   = $u->first();
+                    $total    = $u->count();
+                    $tersedia = $u->where('status', 'tersedia')->count();
+                    $satuan   = $contoh->unit_label;
+
+                    if ($tersedia === 0)               $label = null;                       // semua sedang dipinjam/rusak
+                    elseif ($satuan === 'Set Lengkap') $label = 'Set Lengkap';
+                    elseif ($tersedia < $total)        $label = "Tersedia: {$tersedia} dari {$total} {$satuan}";
+                    else                               $label = "Tersedia: {$total} {$satuan}";
+
+                    return (object) [
+                        'nama' => $nama, 'deskripsi' => $contoh->description,
+                        'gambar' => $contoh->image_url, 'label' => $label,
+                    ];
+                })->values(),
+            ])->values();
+
+        return view('katalog', compact('kelompok', 'judulTab', 'judul', 'deskripsi'));
+    }
+}
+
+===== FILE: app/Models/InventoryItem.php =====
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class InventoryItem extends Model
+{
+    public $timestamps = false;
+
+    protected $guarded = [];
+
+    protected $casts = [
+        'stock_quantity' => 'integer',
+        'rental_price' => 'decimal:2',
+    ];
+
+    public function orderRentals(): HasMany
+    {
+        return $this->hasMany(OrderRental::class, 'item_id');
+    }
+
+    public function rentalReturns(): HasMany
+    {
+        return $this->hasManyThrough(
+            RentalReturn::class,
+            OrderRental::class,
+            'item_id',
+            'order_rental_id',
+            'id',
+            'id'
+        );
+    }
+}
+
+===== FILE: app/Services/RentalOrderService.php =====
+<?php
+
+namespace App\Services;
+
+use App\Models\Order;
+use App\Models\Payment;
+use App\Models\User;
+use App\Support\Tx;
+use Carbon\Carbon;
+use DomainException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Seluruh logika pemesanan dan pembayaran RENTAL (Sanggar Tri Arga).
+ *
+ * Prinsip yang dipakai:
+ *  - Validasi ganda: PHP untuk pesan yang ramah, trigger PostgreSQL untuk
+ *    integritas (stok, kuota, nominal). Trigger adalah sumber kebenaran.
+ *  - Harga ditetapkan ulang oleh database (fn/trg_rentals_guard), input klien
+ *    untuk harga/subtotal diabaikan sehingga tidak bisa dimanipulasi.
+ *  - Kuota rental (rental_quota + max_rental_units_per_day) terpisah penuh
+ *    dari kuota acara (daily_quota + max_events_per_day).
+ */
+class RentalOrderService
+{
+    /* --------------------------------------------------------- Katalog */
+
+    /** Daftar barang yang dapat disewa + sedia untuk rentang tanggal tertentu. */
+    public function katalog(string $mulai, string $selesai): array
+    {
+        $barang = DB::table('inventory_items as i')
+            ->select(
+                'i.id', 'i.code', 'i.name', 'i.category', 'i.description',
+                'i.image_url', 'i.rental_price', 'i.stock_quantity',
+            )
+            ->selectRaw('fn_rental_item_available(i.id, ?::date, ?::date) as tersedia', [$mulai, $selesai])
+            ->whereNotIn('i.status', ['rusak', 'hilang'])
+            ->orderBy('i.category')
+            ->orderBy('i.name')
+            ->get()
+            ->toArray();
+
+        return array_map(fn ($b) => (array) $b, $barang);
+    }
+
+    /** Kalender kuota rental (per hari) untuk rentang tanggal. */
+    public function kalenderKuota(string $dari, string $sampai): array
+    {
+        return array_map(
+            fn ($r) => (array) $r,
+            DB::select('select * from fn_rental_kalender(?::date, ?::date)', [$dari, $sampai]),
+        );
+    }
+
+    /* ---------------------------------------------------------- Kutipan */
+
+    /**
+     * Kutipan harga rental: item, hari, subtotal per barang, total, dan
+     * minimal DP. Melempar DomainException bila ada barang tidak tersedia.
+     */
+    public function quote(array $items, string $mulai, string $selesai): array
+    {
+        $payload = json_encode(array_values(array_map(
+            fn ($item) => [
+                'item_id'  => (int) ($item['item_id'] ?? 0),
+                'quantity' => max(1, (int) ($item['quantity'] ?? 1)),
+            ],
+            $items,
+        )));
+
+        $hasil = DB::selectOne(
+            'select fn_rental_quote(?::jsonb, ?::date, ?::date) as q',
+            [$payload, $mulai, $selesai],
+        );
+
+        $quote = json_decode($hasil->q, true);
+
+        if (($quote['is_available'] ?? false) !== true) {
+            $gagal = collect($quote['items'] ?? [])->firstWhere('ok', false);
+            throw new DomainException(
+                $gagal['message'] ?? 'Barang rental tidak tersedia untuk tanggal yang dipilih.'
+            );
+        }
+
+        return $quote;
+    }
+
+    /* --------------------------------------------------------- Pemesanan */
+
+    /**
+     * Buat pesanan rental murni (tanpa paket acara) beserta barang-barangnya.
+     * Status awal pending_verification; total tagihan rental diisi trigger.
+     */
+    public function create(User $customer, array $data): Order
+    {
+        return Tx::run($customer, function () use ($customer, $data) {
+            // Validasi ulang DI DALAM transaksi (harga & stok bisa berubah).
+            $quote = $this->quote($data['items'], $data['start_date'], $data['end_date']);
+
+            $order = Order::create([
+                'customer_id'    => $customer->id,
+                'package_id'     => null,               // rental murni tanpa paket
+                'event_date'     => $data['end_date'],  // acuan aturan status di database
+                'event_location' => $data['event_location'] ?? 'Penyewaan barang — Sanggar Tri Arga',
+                'notes'          => $data['notes'] ?? null,
+                'package_price'  => 0,
+                'addons_total'   => 0,
+                'total_amount'   => 0,
+                'min_dp_amount'  => 0,
+                'rentals_total'  => 0,                  // diisi ulang oleh trigger
+            ]);
+
+            foreach ($quote['items'] as $item) {
+                $order->rentals()->create([
+                    'item_id'            => $item['item_id'],
+                    'quantity'           => $item['quantity'],
+                    'item_name_snapshot' => $item['name'],
+                    'price_at_order'     => $item['unit_price'],
+                    'start_date'         => $data['start_date'],
+                    'end_date'           => $data['end_date'],
+                    'subtotal'           => $item['subtotal'],
+                ]);
+            }
+
+            $order->refresh();
+
+            (new RentalNotifier)->rentalBaru($order);
+
+            return $order;
+        }, 'Pesanan rental baru');
+    }
+
+    /* --------------------------------------------------------- Pembayaran */
+
+    public function minDp(Order $order): float
+    {
+        return (float) DB::selectOne('select fn_rental_min_dp(?) as v', [$order->id])->v;
+    }
+
+    public function rentalPaid(Order $order): float
+    {
+        return (float) DB::selectOne('select fn_rental_paid(?) as v', [$order->id])->v;
+    }
+
+    /** Sisa tagihan rental yang belum terverifikasi. */
+    public function remaining(Order $order): float
+    {
+        return round(max((float) $order->rentals_total - $this->rentalPaid($order), 0), 2);
+    }
+
+    public function pendingPayment(Order $order, string $type): ?Payment
+    {
+        return $order->payments()
+            ->where('type', $type)
+            ->where('status', 'pending')
+            ->first();
+    }
+
+    /** Unggah bukti DP rental (menunggu verifikasi Owner). */
+    public function uploadDpProof(
+        Order $order,
+        User $actor,
+        ?UploadedFile $proof,
+        string $method,
+        ?float $amount = null
+    ): Payment {
+        return $this->simpanPembayaran(
+            $order, $actor, $proof, $method, 'rental_dp',
+            $amount ?? $this->minDp($order),
+        );
+    }
+
+    /** Unggah bukti pelunasan rental (sisa tagihan). */
+    public function uploadPelunasan(
+        Order $order,
+        User $actor,
+        ?UploadedFile $proof,
+        string $method,
+        ?float $amount = null
+    ): Payment {
+        return $this->simpanPembayaran(
+            $order, $actor, $proof, $method, 'rental_pelunasan',
+            $amount ?? $this->remaining($order),
+        );
+    }
+
+    private function simpanPembayaran(
+        Order $order,
+        User $actor,
+        ?UploadedFile $proof,
+        string $method,
+        string $type,
+        float $amount
+    ): Payment {
+        return Tx::run($actor, function () use ($order, $actor, $proof, $method, $type, $amount) {
+            // Kunci pesanan agar pembayaran bersamaan tidak memakai sisa tagihan lama.
+            $order = Order::query()
+                ->whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($order->status === 'cancelled') {
+                throw new DomainException('Pesanan sudah dibatalkan, pembayaran tidak dapat dicatat.');
+            }
+
+            if ((float) $order->rentals_total <= 0) {
+                throw new DomainException('Pesanan ini tidak memiliki barang rental.');
+            }
+
+            if ($amount <= 0) {
+                throw new DomainException('Nominal pembayaran harus lebih dari Rp0.');
+            }
+
+            if ($proof === null && $method !== 'tunai') {
+                throw new DomainException('Bukti pembayaran wajib diunggah untuk metode selain tunai.');
+            }
+
+            if ($this->pendingPayment($order, 'rental_dp') || $this->pendingPayment($order, 'rental_pelunasan')) {
+                throw new DomainException('Masih ada pembayaran rental lain menunggu verifikasi untuk pesanan ini.');
+            }
+
+            $total = round((float) $order->rentals_total, 2);
+            $amount = round($amount, 2);
+
+            if ($type === 'rental_dp') {
+                if ($order->status !== 'pending_verification') {
+                    throw new DomainException('DP rental hanya bisa diunggah saat pesanan masih menunggu verifikasi.');
+                }
+
+                $minimum = round($this->minDp($order), 2);
+
+                if ($amount < $minimum) {
+                    throw new DomainException(
+                        'Nominal DP rental minimal Rp' . number_format($minimum, 0, ',', '.') . '.'
+                    );
+                }
+
+                if ($amount > $total) {
+                    throw new DomainException(
+                        'Nominal DP rental tidak boleh melebihi total tagihan Rp' .
+                        number_format($total, 0, ',', '.') . '.'
+                    );
+                }
+            } else {
+                if (!in_array($order->status, ['approved', 'completed'], true)) {
+                    throw new DomainException('Pelunasan rental hanya bisa dilakukan untuk pesanan yang sudah disetujui.');
+                }
+
+                $sisa = round($this->remaining($order), 2);
+
+                if ($sisa <= 0) {
+                    throw new DomainException('Tagihan rental sudah lunas.');
+                }
+
+                if ($amount < $sisa) {
+                    throw new DomainException(
+                        'Nominal pelunasan harus sebesar sisa tagihan Rp' .
+                        number_format($sisa, 0, ',', '.') . '.'
+                    );
+                }
+
+                if ($amount > $sisa) {
+                    throw new DomainException(
+                        'Nominal pelunasan tidak boleh melebihi sisa tagihan Rp' .
+                        number_format($sisa, 0, ',', '.') . '.'
+                    );
+                }
+            }
+
+            $payment = Payment::create([
+                'order_id'    => $order->id,
+                'type'        => $type,
+                'method'      => $method,
+                'amount'      => $amount,
+                'proof_path'  => $proof?->store('payments', 'public'),
+                'received_by' => $actor->id,
+            ]);
+
+            (new RentalNotifier)->pembayaranMenunggu($payment);
+
+            return $payment;
+        }, 'Unggah bukti ' . ($type === 'rental_dp' ? 'DP rental' : 'pelunasan rental'));
+    }
+
+    /** Owner memverifikasi pembayaran rental. */
+    public function verifyPayment(Payment $payment, User $owner): void
+    {
+        Tx::run($owner, function () use ($payment, $owner) {
+            // Kunci pesanan terlebih dahulu agar statusnya tidak berubah
+            // bersamaan dengan proses verifikasi pembayaran.
+            $order = Order::query()
+                ->whereKey($payment->order_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedPayment = Payment::query()
+                ->whereKey($payment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPayment->status !== 'pending') {
+                throw new DomainException('Pembayaran ini sudah diproses sebelumnya.');
+            }
+
+            $lockedPayment->update([
+                'status'      => 'verified',
+                'verified_by' => $owner->id,
+                'verified_at' => now(),
+            ]);
+
+            // DP rental untuk Rental Mandiri sekaligus menyetujui pesanan.
+            // Pesanan paket/campuran tetap mengikuti verifikasi DP acara.
+            if (
+                $lockedPayment->type === 'rental_dp'
+                && $order->package_id === null
+                && $order->status === 'pending_verification'
+            ) {
+                $order->update(['status' => 'approved']);
+                $order->refresh();
+            }
+
+            $lockedPayment->setRelation('order', $order);
+
+            (new RentalNotifier)->pembayaranTerverifikasi($lockedPayment);
+        }, 'Verifikasi pembayaran rental');
+    }
+
+    /** Owner menolak pembayaran rental. */
+    public function rejectPayment(Payment $payment, User $owner, string $reason): void
+    {
+        Tx::run($owner, function () use ($payment, $owner, $reason) {
+            $payment->refresh();
+
+            if ($payment->status !== 'pending') {
+                throw new DomainException('Pembayaran ini sudah diproses sebelumnya.');
+            }
+
+            $payment->update([
+                'status'        => 'rejected',
+                'reject_reason' => $reason,
+            ]);
+
+            (new RentalNotifier)->pembayaranDitolak($payment, $reason);
+        }, 'Tolak pembayaran rental');
+    }
+
+    /* -------------------------------------------------------- Pembatalan */
+
+    /**
+     * Batalkan pesanan rental. Trigger database yang:
+     *  - melepas kuota rental setiap baris sewa,
+     *  - menolak seluruh pembayaran pending,
+     *  - mengubah DP yang telah diverifikasi menjadi kompensasi (non-refundable).
+     */
+    public function cancel(Order $order, User $actor, string $reason): Order
+    {
+        return Tx::run($actor, function () use ($order, $actor, $reason) {
+            $locked = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (in_array($locked->status, ['cancelled', 'completed'], true)) {
+                throw new DomainException(
+                    $locked->status === 'cancelled'
+                        ? 'Pesanan sudah dibatalkan sebelumnya.'
+                        : 'Pesanan yang sudah selesai tidak dapat dibatalkan.'
+                );
+            }
+
+            if ($actor->id === $locked->customer_id && $actor->role !== 'owner') {
+                if ($locked->status !== 'pending_verification') {
+                    throw new DomainException(
+                        'Pelanggan hanya dapat membatalkan pesanan yang masih menunggu verifikasi.'
+                    );
+                }
+            }
+
+            $locked->update([
+                'status'        => 'cancelled',
+                'cancel_reason' => $reason,
+            ]);
+
+            // Trigger database mengisi kompensasi & menolak pembayaran pending;
+            // segarkan model agar nilai hasil trigger ikut terbaca.
+            $locked->refresh();
+
+            (new RentalNotifier)->rentalDibatalkan($locked);
+
+            return $locked;
+        }, 'Pembatalan pesanan rental: ' . $reason);
+    }
+}
+
+===== FILE: resources/views/katalog.blade.php =====
+@extends('layouts.app')
+
+@section('title', $judulTab . ' - Sanggar Tri Arga')
+
+@push('styles')
+    <link rel="stylesheet" href="{{ asset('css/katalog.css') }}">
+@endpush
+
+@section('content')
+    <section class="catalog-section">
+        <div class="catalog-container">
+            <div class="catalog-header">
+                <p>KATALOG INVENTARIS</p>
+                <h1>{{ $judul }}</h1>
+                <p class="desc">{{ $deskripsi }}</p>
+            </div>
+
+            @forelse ($kelompok as $k)
+                @if ($k->judul)
+                    <h2 class="category-title">{{ $k->judul }}</h2>
+                @endif
+                <div class="instrument-grid">
+                    @foreach ($k->barang as $item)
+                        <div class="instrument-card">
+                            <div class="instrument-img-box">
+                                @if ($item->gambar)
+                                    <img src="{{ asset($item->gambar) }}" alt="{{ $item->nama }}">
+                                @endif
+                            </div>
+                            <div class="instrument-info">
+                                <h3>{{ $item->nama }}</h3>
+                                <p>{{ $item->deskripsi }}</p>
+                                @if ($item->label === null)
+                                    <span class="instrument-badge" style="background: rgba(192, 57, 43, .12); color: #c0392b;">Sedang tidak tersedia</span>
+                                @else
+                                    <span class="instrument-badge">{{ $item->label }}</span>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @empty
+                <p style="text-align: center;">Belum ada data.</p>
+            @endforelse
+
+            <div class="back-nav">
+                <a href="{{ route('beranda') }}" class="btn-back">← Kembali ke Beranda</a>
+            </div>
+        </div>
+    </section>
+@endsection
+
+===== FILE: resources/views/rental/katalog.blade.php =====
+@extends('layouts.app')
+
+@section('title', 'Rental Barang - Sanggar Tri Arga')
+
+@push('styles')
+<style>
+    .rental-page {
+        min-height: 100vh;
+        padding: 125px 0 70px;
+        background: var(--cream-dark);
+    }
+
+    .rental-container {
+        width: min(1120px, 90%);
+        margin: auto;
+    }
+
+    .rental-hero {
+        background: var(--maroon);
+        color: white;
+        border: 2px solid var(--gold);
+        border-radius: 18px;
+        padding: 48px;
+        margin-bottom: 32px;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .rental-hero::after {
+        content: "✦";
+        position: absolute;
+        right: 45px;
+        top: 15px;
+        font-size: 120px;
+        color: rgba(245, 215, 127, .13);
+    }
+
+    .rental-hero .eyebrow {
+        color: var(--gold-light);
+    }
+
+    .rental-hero h1 {
+        font-size: clamp(34px, 5vw, 52px);
+        line-height: 1.15;
+        margin: 12px 0;
+        max-width: 650px;
+        color: var(--cream);
+    }
+
+    .rental-hero p {
+        color: #f3e9d2;
+        max-width: 620px;
+        font-size: 16px;
+    }
+
+    .rental-section {
+        margin-top: 30px;
+    }
+
+    .rental-heading {
+        margin-bottom: 18px;
+    }
+
+    .rental-heading h2 {
+        color: var(--maroon);
+        font-size: 30px;
+        line-height: 1.2;
+        margin-top: 5px;
+    }
+
+    .rental-heading p {
+        color: var(--muted);
+        margin-top: 7px;
+    }
+
+    .rental-panel {
+        background: var(--cream);
+        border: 1px solid rgba(74, 18, 21, .15);
+        border-radius: 15px;
+        padding: 25px;
+        box-shadow: 0 5px 18px rgba(74, 18, 21, .07);
+    }
+
+    .rental-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+        gap: 18px;
+    }
+
+    .rental-field label {
+        display: block;
+        color: var(--maroon);
+        font-weight: 700;
+        margin-bottom: 7px;
+        font-size: 14px;
+    }
+
+    .rental-field input,
+    .rental-field select,
+    .rental-field textarea {
+        width: 100%;
+        padding: 12px 13px;
+        border: 1px solid #d8c9ae;
+        border-radius: 8px;
+        background: white;
+        color: var(--text);
+        font: inherit;
+        outline: none;
+    }
+
+    .rental-field input:focus,
+    .rental-field select:focus,
+    .rental-field textarea:focus {
+        border-color: var(--gold);
+        box-shadow: 0 0 0 3px rgba(212, 175, 55, .15);
+    }
+
+    .rental-item-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+        gap: 18px;
+    }
+
+    .rental-item {
+        background: var(--cream);
+        border: 1px solid #dfd2bc;
+        border-radius: 13px;
+        overflow: hidden;
+        transition: .2s ease;
+    }
+
+    .rental-item:has(input[type="checkbox"]:checked) {
+        border: 2px solid var(--gold);
+        box-shadow: 0 5px 16px rgba(74, 18, 21, .1);
+    }
+
+    .rental-item-unavailable {
+        filter: grayscale(1);
+        opacity: .58;
+        background: #e8e8e8;
+        cursor: not-allowed;
+    }
+
+    .rental-item-unavailable .rental-item-name,
+    .rental-item-unavailable .rental-price,
+    .rental-item-unavailable .rental-description {
+        color: #777;
+    }
+
+    .rental-item-unavailable input[type="checkbox"] {
+        cursor: not-allowed;
+    }
+
+    .rental-item-unavailable .rental-item-image img {
+        filter: grayscale(1);
+    }
+
+    .rental-item-unavailable .rental-item-name {
+        cursor: not-allowed;
+    }
+
+    .rental-item-image {
+        height: 175px;
+        background: #e9dfca;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+
+    .rental-item-image img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .rental-image-placeholder {
+        color: var(--maroon);
+        font-size: 42px;
+        opacity: .55;
+    }
+
+    .rental-item-content {
+        padding: 15px;
+    }
+
+    .rental-item-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .rental-item-top input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--maroon);
+        margin-top: 4px;
+        flex-shrink: 0;
+    }
+
+    .rental-item-name {
+        color: var(--maroon);
+        font-weight: 700;
+        font-size: 17px;
+        line-height: 1.3;
+    }
+
+    .rental-category {
+        display: inline-block;
+        margin-top: 6px;
+        color: #785d32;
+        background: #f4e6bd;
+        border-radius: 20px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .rental-price {
+        color: var(--maroon);
+        font-weight: 700;
+        font-size: 16px;
+        margin-top: 12px;
+    }
+
+    .rental-description {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 5px;
+        min-height: 38px;
+    }
+
+    .rental-availability {
+        font-size: 12px;
+        color: #286b43;
+        margin-top: 8px;
+        font-weight: 700;
+    }
+
+    .rental-unavailable {
+        color: #a52a2a;
+    }
+
+    .rental-quantity {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 12px;
+        font-size: 13px;
+        color: var(--maroon);
+        font-weight: 700;
+    }
+
+    .rental-quantity input {
+        width: 80px;
+        padding: 7px;
+        border: 1px solid #d8c9ae;
+        border-radius: 7px;
+    }
+
+    .rental-alert {
+        padding: 13px 16px;
+        border-radius: 9px;
+        margin-bottom: 16px;
+    }
+
+    .rental-success {
+        background: #e6f2e5;
+        border: 1px solid #b8d8b4;
+        color: #286b43;
+    }
+
+    .rental-error {
+        background: #fbe9e7;
+        border: 1px solid #e9b8b2;
+        color: #9b2929;
+    }
+
+    .rental-summary {
+        background: #f5edda;
+        border: 1px solid #ddc994;
+        border-radius: 12px;
+        padding: 20px;
+        margin-top: 22px;
+    }
+
+    .rental-summary h3 {
+        color: var(--maroon);
+        margin-bottom: 12px;
+        font-size: 20px;
+    }
+
+    .rental-table-wrap {
+        overflow-x: auto;
+    }
+
+    .rental-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+    }
+
+    .rental-table th,
+    .rental-table td {
+        padding: 11px 10px;
+        text-align: left;
+        border-bottom: 1px solid #dfd2bc;
+    }
+
+    .rental-table th {
+        background: var(--maroon);
+        color: white;
+    }
+
+    .rental-total {
+        color: var(--maroon);
+        margin-top: 14px;
+        font-size: 16px;
+    }
+
+    .rental-total strong {
+        font-size: 21px;
+    }
+
+    .rental-submit {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        width: 100%;
+        border: 1px solid var(--gold);
+        border-radius: 30px;
+        padding: 14px 24px;
+        background: var(--maroon);
+        color: white;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+        transition: .2s;
+    }
+
+    .rental-submit:hover {
+        background: var(--maroon-dark);
+        transform: translateY(-2px);
+    }
+
+    .rental-submit:disabled {
+        opacity: .55;
+        cursor: not-allowed;
+        transform: none;
+    }
+
+    .rental-calendar-note {
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 10px;
+    }
+
+    @media (max-width: 700px) {
+        .rental-page {
+            padding-top: 105px;
+        }
+
+        .rental-hero {
+            padding: 30px 24px;
+        }
+
+        .rental-panel {
+            padding: 17px;
+        }
+
+        .rental-grid,
+        .rental-item-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+@endpush
+
+@section('content')
+<header class="navbar">
+    <div class="nav-container">
+        <a href="{{ route('beranda') }}" class="logo">
+            <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar Tri Arga" class="logo-img">
+            <span>SANGGAR <strong>TRIARGA</strong></span>
+        </a>
+
+        <nav class="nav-menu">
+            <a href="{{ route('beranda') }}" class="nav-link">Beranda</a>
+            <a href="{{ route('beranda') }}#paket" class="nav-link">Paket</a>
+            <a href="{{ route('beranda') }}#barang" class="nav-link">Kostum dan Alat</a>
+            <a href="{{ route('rental.katalog') }}" class="nav-link active">Rental</a>
+            <a href="{{ route('beranda') }}#kalender" class="nav-link">Kalender</a>
+            <a href="{{ route('beranda') }}#galeri" class="nav-link">Galeri</a>
+        </nav>
+
+        <div class="nav-actions">
+            @auth
+                <span style="color:white;">{{ auth()->user()->name }}</span>
+                @if (auth()->user()->role === 'customer')
+                    <a href="{{ route('pesanan.index') }}" class="btn-small btn-yellow">Pesanan Saya</a>
+                @else
+                    <a href="{{ route('dashboard.' . auth()->user()->role) }}" class="btn-small btn-yellow">Dashboard</a>
+                @endif
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit" class="btn-small btn-yellow" style="border:0;cursor:pointer;">Keluar</button>
+                </form>
+            @else
+                <a href="{{ route('login') }}" class="btn-small btn-yellow">Masuk</a>
+                <a href="{{ route('register') }}" class="btn-small btn-yellow">Daftar</a>
+            @endauth
+        </div>
+    </div>
+</header>
+
+<main class="rental-page">
+    <div class="rental-container">
+
+        <section class="rental-hero">
+            <span class="eyebrow">SANGGAR TRI ARGA</span>
+            <h1>Rental Kostum dan Alat Musik</h1>
+            <p>
+                Lengkapi kebutuhan pertunjukan dan acara budaya dengan pilihan
+                kostum serta alat musik dari Sanggar Tri Arga.
+                Pilih barang, tentukan tanggal, dan ajukan penyewaanmu.
+            </p>
+        </section>
+
+        @if (session('status'))
+            <div class="rental-alert rental-success">{{ session('status') }}</div>
+        @endif
+
+        @if ($errors->any())
+            <div class="rental-alert rental-error">
+                <strong>Periksa kembali data pesananmu:</strong>
+                <ul style="padding-left:20px; margin-top:6px;">
+                    @foreach ($errors->all() as $galat)
+                        <li>{{ $galat }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
+        <form method="POST" action="{{ route('rental.store') }}" id="formRental" enctype="multipart/form-data">
+            @csrf
+
+            <section class="rental-section">
+                <div class="rental-heading">
+                    <span class="section-label">01 — PERIODE PENYEWAAN</span>
+                    <h2>Tentukan Tanggal Rental</h2>
+                    <p>Harga dihitung per unit per hari, termasuk tanggal mulai dan selesai.</p>
+                </div>
+
+                <div class="rental-panel">
+                    <div class="rental-grid">
+                        <div class="rental-field">
+                            <label for="start_date">Tanggal mulai sewa</label>
+                            <input type="date" id="start_date" name="start_date"
+                                value="{{ old('start_date', $mulai) }}"
+                                min="{{ \Carbon\Carbon::now('Asia/Jakarta')->toDateString() }}" required>
+                        </div>
+
+                        <div class="rental-field">
+                            <label for="end_date">Tanggal selesai sewa</label>
+                            <input type="date" id="end_date" name="end_date"
+                                value="{{ old('end_date', $selesai) }}"
+                                min="{{ $mulai }}" required>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="rental-section">
+                <div class="rental-heading">
+                    <span class="section-label">02 — PILIHAN BARANG</span>
+                    <h2>Katalog Rental</h2>
+                    <p>Pilih barang yang ingin disewa. Kamu bisa memilih lebih dari satu barang.</p>
+                </div>
+
+                <div class="rental-item-grid">
+                    @forelse ($barang as $b)
+                        <article class="rental-item {{ (int) $b['tersedia'] <= 0 ? 'rental-item-unavailable' : '' }}">
+                            <div class="rental-item-image">
+                                @if (!empty($b['image_url']))
+                                    <img
+                                        src="{{ \Illuminate\Support\Str::startsWith($b['image_url'], ['http://', 'https://']) ? $b['image_url'] : asset($b['image_url']) }}"
+                                        alt="{{ $b['name'] }}"
+                                        onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                                    <span class="rental-image-placeholder" style="display:none;">✦</span>
+                                @else
+                                    <span class="rental-image-placeholder">✦</span>
+                                @endif
+                            </div>
+
+                            <div class="rental-item-content">
+                                <div class="rental-item-top">
+                                    <input type="checkbox"
+                                        name="items[{{ $loop->index }}][pilih]"
+                                        value="1"
+                                        data-id="{{ $b['id'] }}"
+                                        id="b{{ $b['id'] }}"
+                                        @checked((int) $b['tersedia'] > 0 && old('items.' . $loop->index . '.pilih'))
+                                        @disabled((int) $b['tersedia'] <= 0)>
+
+                                    <div>
+                                        <label for="b{{ $b['id'] }}" class="rental-item-name">
+                                            {{ $b['name'] }}
+                                        </label>
+
+                                        <span class="rental-category">
+                                            {{ ucfirst(str_replace('_', ' ', $b['category'] ?? 'Barang')) }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <p class="rental-price">
+                                    Rp {{ number_format((float) $b['rental_price'], 0, ',', '.') }}/hari
+                                </p>
+
+                                @if (!empty($b['description']))
+                                    <p class="rental-description">{{ $b['description'] }}</p>
+                                @else
+                                    <p class="rental-description">Perlengkapan Sanggar Tri Arga.</p>
+                                @endif
+
+                                @if ((int) $b['tersedia'] > 0)
+                                    <p class="rental-availability">
+                                        Tersedia {{ (int) $b['tersedia'] }} unit untuk tanggal ini
+                                    </p>
+
+                                    <input type="hidden"
+                                        name="items[{{ $loop->index }}][item_id]"
+                                        value="{{ $b['id'] }}"
+                                        data-qty="{{ $b['id'] }}"
+                                        disabled>
+
+                                    <div class="rental-quantity">
+                                        <label for="qty{{ $b['id'] }}">Jumlah</label>
+                                        <input class="qty"
+                                            type="number"
+                                            id="qty{{ $b['id'] }}"
+                                            name="items[{{ $loop->index }}][quantity]"
+                                            value="{{ old('items.' . $loop->index . '.quantity', 1) }}"
+                                            min="1"
+                                            max="{{ (int) $b['tersedia'] }}"
+                                            data-qty="{{ $b['id'] }}"
+                                            disabled>
+                                    </div>
+                                @else
+                                    <p class="rental-availability rental-unavailable">
+                                        Tidak tersedia untuk tanggal ini
+                                    </p>
+                                @endif
+                            </div>
+                        </article>
+                    @empty
+                        <div class="rental-panel">
+                            Belum ada barang yang tersedia untuk disewakan.
+                        </div>
+                    @endforelse
+                </div>
+            </section>
+
+            <section class="rental-section">
+                <div class="rental-heading">
+                    <span class="section-label">03 — DETAIL PESANAN</span>
+                    <h2>Lengkapi Pesanan</h2>
+                </div>
+
+                <div class="rental-panel">
+                    <div class="rental-field">
+                        <label for="notes">Catatan tambahan (opsional)</label>
+                        <textarea id="notes" name="notes" rows="3" maxlength="1000"
+                            placeholder="Contoh: barang akan diambil sendiri di sanggar">{{ old('notes') }}</textarea>
+                    </div>
+
+                    <div class="rental-grid" style="margin-top:18px;">
+                        <div class="rental-field">
+                            <label for="payment_method">Metode pembayaran DP</label>
+                            <select id="payment_method" name="payment_method" required>
+                                <option value="transfer" @selected(old('payment_method', 'transfer') === 'transfer')>Transfer Bank</option>
+                                <option value="qris" @selected(old('payment_method') === 'qris')>QRIS</option>
+                                <option value="ewallet" @selected(old('payment_method') === 'ewallet')>E-Wallet</option>
+                            </select>
+                        </div>
+
+                        <div class="rental-field">
+                            <label for="dp_amount">Nominal DP (kosongkan untuk DP minimal)</label>
+                            <input type="number" id="dp_amount" name="dp_amount"
+                                value="{{ old('dp_amount') }}" min="1" step="500" placeholder="Nominal DP">
+                        </div>
+                    </div>
+
+                    <div class="rental-field" style="margin-top:18px;">
+                        <label for="proof">Bukti pembayaran DP (jpg/png/webp/pdf, maksimal 5 MB)</label>
+                        <input type="file" id="proof" name="proof"
+                            accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf" required>
+                    </div>
+
+                    <div class="rental-summary" id="ringkasan">
+                        <h3>Ringkasan Penyewaan</h3>
+
+                        <div class="rental-table-wrap">
+                            <table class="rental-table">
+                                <thead>
+                                    <tr>
+                                        <th>Barang</th>
+                                        <th>Jumlah dan Durasi</th>
+                                        <th style="text-align:right;">Subtotal</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rincian">
+                                    <tr>
+                                        <td colspan="3">Pilih tanggal dan barang untuk melihat rincian biaya.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <p class="rental-total">
+                            Total: <strong id="total">Rp 0</strong>
+                        </p>
+                        <p class="rental-total" style="font-size:14px;">
+                            DP minimal: <strong id="dpmin" style="font-size:17px;">Rp 0</strong>
+                        </p>
+                    </div>
+
+                    <div style="margin-top:22px;">
+                        <button type="submit" class="rental-submit" id="kirim">
+                            Kirim Pesanan Rental + Bukti DP
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </form>
+
+        <section class="rental-section">
+            <div class="rental-heading">
+                <span class="section-label">04 — INFORMASI KETERSEDIAAN</span>
+                <h2>Kalender Kuota Rental</h2>
+                <p>Informasi penggunaan kuota rental untuk 14 hari ke depan.</p>
+            </div>
+
+            <div class="rental-panel">
+                <div class="rental-table-wrap">
+                    <table class="rental-table">
+                        <thead>
+                            <tr>
+                                <th>Tanggal</th>
+                                <th>Unit terpakai</th>
+                                <th>Kuota maksimal</th>
+                                <th>Sisa kuota</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($kuota as $k)
+                                <tr>
+                                    <td>{{ \Carbon\Carbon::parse($k['quota_date'])->locale('id')->translatedFormat('d M Y') }}</td>
+                                    <td>{{ $k['booked_units'] }}</td>
+                                    <td>{{ $k['max_units'] }}</td>
+                                    <td>
+                                        @if ($k['is_full'])
+                                            <span style="color:#a52a2a;font-weight:700;">Penuh</span>
+                                        @else
+                                            <span style="color:#286b43;font-weight:700;">{{ $k['available_units'] }} unit</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="4">Data kalender kuota belum tersedia.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                <p class="rental-calendar-note">
+                    Ketersediaan akhir akan diperiksa kembali saat pesanan dikirim.
+                </p>
+            </div>
+        </section>
+    </div>
+</main>
+@endsection
+
+@push('scripts')
+<script>
+    const csrf = '{{ csrf_token() }}';
+    const form = document.getElementById('formRental');
+
+    function itemTerpilih() {
+        return [...form.querySelectorAll('input[type="checkbox"][data-id]')]
+            .filter(c => c.checked)
+            .map(c => {
+                const qty = form.querySelector(`input[type="number"][data-qty="${c.dataset.id}"]`);
+                return {
+                    item_id: Number(c.dataset.id),
+                    quantity: Number(qty?.value || 1)
+                };
+            });
+    }
+
+    function aktifkanQty() {
+        form.querySelectorAll('input[type="checkbox"][data-id]').forEach(c => {
+            const id = c.dataset.id;
+            const hidden = form.querySelector(`input[type="hidden"][data-qty="${id}"]`);
+            const qty = form.querySelector(`input[type="number"][data-qty="${id}"]`);
+
+            if (hidden) hidden.disabled = !c.checked;
+            if (qty) qty.disabled = !c.checked;
+        });
+    }
+
+    async function kutipan() {
+        const items = itemTerpilih();
+        const mulai = document.getElementById('start_date').value;
+        const selesai = document.getElementById('end_date').value;
+        const el = document.getElementById('rincian');
+
+        if (!items.length || !mulai || !selesai) {
+            el.innerHTML = '<tr><td colspan="3">Pilih tanggal dan barang untuk melihat rincian biaya.</td></tr>';
+            document.getElementById('total').textContent = 'Rp 0';
+            document.getElementById('dpmin').textContent = 'Rp 0';
+            return;
+        }
+
+        if (selesai < mulai) {
+            el.innerHTML = '<tr><td colspan="3" style="color:#a52a2a;">Tanggal selesai tidak boleh sebelum tanggal mulai.</td></tr>';
+            return;
+        }
+
+        try {
+            const res = await fetch('{{ route('rental.quote') }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrf,
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({
+                    items,
+                    start_date: mulai,
+                    end_date: selesai
+                })
+            });
+
+            const data = await res.json();
+
+            if (!data.ok) {
+                el.textContent = '';
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 3;
+                cell.style.color = '#a52a2a';
+                cell.textContent = data.message || 'Barang tidak tersedia untuk tanggal tersebut.';
+                row.appendChild(cell);
+                el.appendChild(row);
+                document.getElementById('total').textContent = 'Rp 0';
+                document.getElementById('dpmin').textContent = 'Rp 0';
+                return;
+            }
+
+            const q = data.quote;
+            el.textContent = '';
+
+            q.items.filter(i => i.ok).forEach(i => {
+                const row = document.createElement('tr');
+                const name = document.createElement('td');
+                const duration = document.createElement('td');
+                const subtotal = document.createElement('td');
+
+                name.textContent = i.name;
+                duration.textContent = `${i.quantity} unit × ${i.days} hari`;
+                subtotal.textContent = 'Rp ' + Number(i.subtotal).toLocaleString('id-ID');
+                subtotal.style.textAlign = 'right';
+
+                row.append(name, duration, subtotal);
+                el.appendChild(row);
+            });
+
+            document.getElementById('total').textContent =
+                'Rp ' + Number(q.rentals_total).toLocaleString('id-ID');
+
+            document.getElementById('dpmin').textContent =
+                'Rp ' + Number(q.min_dp_amount).toLocaleString('id-ID');
+
+            document.getElementById('dp_amount').min = q.min_dp_amount;
+
+        } catch (error) {
+            el.textContent = '';
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 3;
+            cell.textContent = 'Gagal menghitung biaya. Silakan coba lagi.';
+            row.appendChild(cell);
+            el.appendChild(row);
+        }
+    }
+
+    form.addEventListener('change', e => {
+        if (e.target.matches('input[type="checkbox"][data-id]')) {
+            aktifkanQty();
+        }
+        kutipan();
+    });
+
+    form.addEventListener('input', e => {
+        if (e.target.matches('input[type="number"][data-qty]')) {
+            kutipan();
+        }
+    });
+
+    const startDateInput = document.getElementById('start_date');
+    const endDateInput = document.getElementById('end_date');
+    const rentalSelectionKey = 'rental_selection';
+
+    function simpanPilihanRental() {
+        const pilihan = itemTerpilih();
+
+        sessionStorage.setItem(rentalSelectionKey, JSON.stringify(pilihan));
+    }
+
+    function pulihkanPilihanRental() {
+        const tersimpan = sessionStorage.getItem(rentalSelectionKey);
+
+        if (!tersimpan) return;
+
+        sessionStorage.removeItem(rentalSelectionKey);
+
+        try {
+            const pilihan = JSON.parse(tersimpan);
+
+            pilihan.forEach(item => {
+                const checkbox = form.querySelector(
+                    `input[type="checkbox"][data-id="${item.item_id}"]`
+                );
+                const quantity = form.querySelector(
+                    `input[type="number"][data-qty="${item.item_id}"]`
+                );
+
+                // Jangan pulihkan barang yang tidak tersedia pada tanggal baru.
+                if (!checkbox || checkbox.disabled || !quantity) return;
+
+                checkbox.checked = true;
+
+                const batasStok = Number(quantity.max);
+                const jumlah = Math.max(1, Number(item.quantity) || 1);
+
+                quantity.value = batasStok > 0
+                    ? Math.min(jumlah, batasStok)
+                    : jumlah;
+            });
+
+            aktifkanQty();
+            kutipan();
+        } catch (error) {
+            console.warn('Pilihan rental sebelumnya tidak dapat dipulihkan.');
+        }
+    }
+
+    function muatUlangKatalog() {
+        const mulai = startDateInput.value;
+        const selesai = endDateInput.value;
+
+        if (!mulai || !selesai) return;
+
+        if (selesai < mulai) {
+            endDateInput.setCustomValidity(
+                'Tanggal selesai tidak boleh sebelum tanggal mulai.'
+            );
+            endDateInput.reportValidity();
+            return;
+        }
+
+        endDateInput.setCustomValidity('');
+        simpanPilihanRental();
+
+        const url = new URL(window.location.href);
+        url.searchParams.set('start_date', mulai);
+        url.searchParams.set('end_date', selesai);
+
+        window.location.assign(url.toString());
+    }
+
+    startDateInput.addEventListener('change', () => {
+        endDateInput.min = startDateInput.value;
+
+        if (endDateInput.value < startDateInput.value) {
+            endDateInput.value = startDateInput.value;
+        }
+
+        muatUlangKatalog();
+    });
+
+    endDateInput.addEventListener('change', muatUlangKatalog);
+
+    pulihkanPilihanRental();
+
+    form.addEventListener('submit', e => {
+        const selected = itemTerpilih();
+
+        if (!selected.length) {
+            e.preventDefault();
+            alert('Silakan pilih minimal satu barang untuk disewa.');
+            return;
+        }
+
+        form.querySelectorAll('.rental-item').forEach(kartu => {
+            const cek = kartu.querySelector('input[type="checkbox"]');
+
+            if (cek && !cek.checked) {
+                kartu.querySelectorAll('input:not([type="checkbox"])').forEach(input => {
+                    input.removeAttribute('name');
+                });
+            }
+        });
+
+        const button = document.getElementById('kirim');
+        button.disabled = true;
+        button.textContent = 'Mengirim pesanan...';
+    });
+
+    aktifkanQty();
+</script>
+@endpush
+
+===== FILE: resources/views/dashboard/owner-detail.blade.php =====
+
+@extends('layouts.app')
+
+@section('title', 'Detail Pesanan ' . $order->code)
+
+@push('styles')
+<style>
+
+:root {
+    --owner-maroon: #4a1215;
+    --owner-dark: #2c0a0c;
+    --owner-gold: #d4af37;
+    --owner-cream: #fcf9f2;
+    --owner-border: #eadfc8;
+    --owner-text: #302725;
+    --owner-muted: #817772;
+    --owner-green: #276738;
+    --owner-red: #a33b3b;
+}
+
+.owner-page,
+.wrap {
+    color: var(--owner-text);
+}
+
+.owner-page {
+    max-width: 1160px;
+    margin: 32px auto;
+    padding: 0 20px 42px;
+}
+
+.owner-page h1,
+.wrap h1 {
+    color: var(--owner-maroon);
+    font-weight: 800;
+    letter-spacing: -.5px;
+}
+
+.owner-page h2,
+.owner-page h3,
+.wrap h3 {
+    color: var(--owner-maroon);
+}
+
+.owner-page p,
+.wrap p {
+    line-height: 1.65;
+}
+
+.owner-page .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 26px;
+}
+
+.owner-page .page-header h1 {
+    margin: 0 0 7px;
+}
+
+.owner-page .page-header p {
+    color: var(--owner-muted);
+    margin: 0;
+}
+
+.owner-page .panel,
+.owner-page .box,
+.owner-page .report-card,
+.wrap .panel,
+.wrap .box {
+    background: #fff;
+    border: 1px solid var(--owner-border);
+    border-radius: 16px;
+    padding: 22px;
+    margin: 18px 0;
+    box-shadow: 0 7px 22px rgba(44, 10, 12, .055);
+}
+
+.owner-page .panel h3,
+.wrap .panel h3 {
+    margin: 0 0 18px;
+    padding-bottom: 13px;
+    border-bottom: 1px solid #f0e8df;
+}
+
+.owner-page label,
+.wrap label {
+    display: block;
+    color: #493b37;
+    font-size: 14px;
+    font-weight: 650;
+    margin: 14px 0 7px;
+}
+
+.owner-page input:not([type="checkbox"]):not([type="radio"]),
+.owner-page select,
+.owner-page textarea,
+.wrap input:not([type="checkbox"]):not([type="radio"]),
+.wrap select,
+.wrap textarea {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    border: 1px solid #ded3ca;
+    border-radius: 9px;
+    background: #fffdfa;
+    color: var(--owner-text);
+    font: inherit;
+    outline: none;
+}
+
+.owner-page input:focus,
+.owner-page select:focus,
+.owner-page textarea:focus,
+.wrap input:focus,
+.wrap select:focus,
+.wrap textarea:focus {
+    border-color: var(--owner-maroon);
+    box-shadow: 0 0 0 3px rgba(74, 18, 21, .10);
+}
+
+.owner-page textarea,
+.wrap textarea {
+    min-height: 95px;
+    resize: vertical;
+}
+
+.owner-page input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--owner-maroon);
+    vertical-align: middle;
+}
+
+.owner-page button,
+.owner-page .btn,
+.owner-page a.btn,
+.wrap button,
+.wrap .btn,
+.wrap a.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid var(--owner-maroon);
+    border-radius: 9px;
+    padding: 11px 17px;
+    background: var(--owner-maroon);
+    color: #fff !important;
+    font-weight: 700;
+    text-decoration: none !important;
+    cursor: pointer;
+    transition: .18s ease;
+}
+
+.owner-page button:hover,
+.owner-page .btn:hover,
+.owner-page a.btn:hover,
+.wrap button:hover,
+.wrap .btn:hover,
+.wrap a.btn:hover {
+    background: var(--owner-dark);
+    border-color: var(--owner-dark);
+    transform: translateY(-1px);
+}
+
+.owner-page .btn.red,
+.owner-page button.red,
+.wrap .btn.red {
+    background: var(--owner-red);
+    border-color: var(--owner-red);
+}
+
+.owner-page .btn-outline,
+.owner-page a.btn-outline {
+    background: #fff !important;
+    color: var(--owner-maroon) !important;
+}
+
+.owner-page a:not(.btn):not(.btn-outline),
+.wrap a:not(.btn):not(.btn-outline) {
+    color: var(--owner-maroon);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.owner-page a:not(.btn):not(.btn-outline):hover,
+.wrap a:not(.btn):not(.btn-outline):hover {
+    text-decoration: underline;
+}
+
+.owner-page .muted,
+.wrap .muted {
+    color: var(--owner-muted);
+    font-size: 13px;
+}
+
+.owner-page .alert,
+.owner-page .status-message,
+.wrap .flash,
+.wrap .status-message {
+    border-radius: 10px;
+    padding: 13px 16px;
+    margin: 16px 0;
+}
+
+.owner-page .alert-danger {
+    color: #842b2b;
+    background: #fff0ef;
+    border: 1px solid #f1cfcb;
+}
+
+.owner-page .status-message,
+.wrap .flash,
+.wrap .status-message {
+    color: var(--owner-green);
+    background: #edf8ef;
+    border: 1px solid #d5ead9;
+}
+
+.owner-page table,
+.wrap table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.owner-page th,
+.owner-page td,
+.wrap th,
+.wrap td {
+    padding: 13px 12px;
+    text-align: left;
+    border-bottom: 1px solid #eee8e2;
+    vertical-align: middle;
+}
+
+.owner-page th,
+.wrap th {
+    background: #f8f1ed;
+    color: var(--owner-maroon);
+    font-size: 13px;
+    font-weight: 750;
+}
+
+.owner-page td,
+.wrap td {
+    font-size: 14px;
+}
+
+.owner-page .actions,
+.wrap .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.owner-page .row,
+.wrap .row {
+    padding: 13px 0;
+    border-bottom: 1px solid #f0eae5;
+    line-height: 1.7;
+}
+
+.owner-page .history {
+    padding: 14px 16px;
+    margin: 10px 0;
+    background: #faf6f1;
+    border: 1px solid #eee4d9;
+    border-radius: 10px;
+}
+
+.owner-page .return-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px 0;
+}
+
+.owner-page .return-row label {
+    margin-top: 4px;
+}
+
+.owner-page .empty {
+    text-align: center;
+    padding: 30px 15px;
+    color: var(--owner-muted);
+}
+
+.owner-page .status-pill {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 30px;
+    background: #f5eee9;
+    color: var(--owner-maroon);
+    font-size: 12px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.owner-page .report-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 17px;
+    margin: 24px 0;
+}
+
+.owner-page .report-card {
+    margin: 0;
+    min-width: 0;
+    border-top: 4px solid var(--owner-maroon);
+}
+
+.owner-page .report-card h3 {
+    color: var(--owner-muted);
+    font-size: 14px;
+    font-weight: 650;
+    margin: 0 0 12px;
+}
+
+.owner-page .report-card h2 {
+    color: var(--owner-maroon);
+    font-size: clamp(21px, 3vw, 29px);
+    overflow-wrap: anywhere;
+    margin: 0;
+}
+
+.owner-page .section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 30px 0 12px;
+}
+
+.owner-page .section-heading h2 {
+    margin: 0;
+    font-size: 20px;
+}
+
+.owner-page .table-wrap {
+    overflow-x: auto;
+}
+
+@media (max-width: 700px) {
+    .owner-page {
+        margin-top: 20px;
+        padding-left: 13px;
+        padding-right: 13px;
+    }
+
+    .owner-page .panel,
+    .owner-page .box,
+    .owner-page .report-card,
+    .wrap .panel,
+    .wrap .box {
+        padding: 16px;
+    }
+
+    .owner-page .report-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .owner-page .return-row {
+        grid-template-columns: 1fr;
+    }
+
+    .owner-page table {
+        min-width: 720px;
+    }
+}
+
+.wrap.owner-page {
+    max-width: 1080px;
+}
+.wrap.owner-page > p:first-child {
+    margin-bottom: 20px;
+}
+.wrap.owner-page > p:first-child a {
+    display: inline-flex;
+    padding: 10px 15px;
+    border: 1px solid var(--owner-maroon);
+    border-radius: 9px;
+    color: var(--owner-maroon);
+    background: white;
+}
+.wrap.owner-page h1 {
+    margin: 8px 0 20px;
+}
+.wrap.owner-page .panel {
+    padding: 23px;
+}
+.wrap.owner-page .panel h3 {
+    font-size: 19px;
+}
+.wrap.owner-page .row h4 {
+    color: var(--owner-maroon);
+}
+.wrap.owner-page .actions form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.wrap.owner-page .actions form input {
+    width: auto;
+    min-width: 170px;
+}
+.wrap.owner-page hr {
+    border: 0;
+    border-top: 1px solid #eee5dd;
+    margin: 22px 0;
+}
+.wrap.owner-page .return-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.wrap.owner-page .return-row input {
+    width: 100%;
+}
+.wrap.owner-page .flash {
+    color: var(--owner-green);
+    background: #edf8ef;
+    border: 1px solid #d5ead9;
+}
+@media (max-width: 650px) {
+    .wrap.owner-page {
+        padding-left: 13px;
+        padding-right: 13px;
+    }
+    .wrap.owner-page .panel {
+        padding: 16px;
+    }
+    .wrap.owner-page .return-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+
+.wrap.owner-page .addon-list {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid #eadfc8;
+    border-radius: 12px;
+    background: #fcf9f2;
+}
+
+.wrap.owner-page .addon-list h4 {
+    margin: 0 0 10px;
+    color: #4a1215;
+}
+
+.wrap.owner-page .addon-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid #eadfc8;
+}
+
+.wrap.owner-page .addon-item:last-child {
+    border-bottom: 0;
+}
+
+.wrap.owner-page .addon-item strong {
+    color: #4a1215;
+    white-space: nowrap;
+}
+
+.wrap.owner-page > p:first-child a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 16px;
+    border: 1px solid #4a1215;
+    border-radius: 9px;
+    color: #4a1215;
+    background: #fff;
+    text-decoration: none;
+    font-weight: 700;
+}
+
+.wrap.owner-page > p:first-child a:hover {
+    color: #fff;
+    background: #4a1215;
+}
+
+@media (max-width: 600px) {
+    .wrap.owner-page .addon-item {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 4px;
+    }
+}
+
+</style>
+
+@endpush
+
+@section('content')
+<main class="wrap owner-page">
+
+    <p>
+        <a href="{{ route('owner.pesanan.index') }}">
+            ← Daftar Pesanan
+        </a>
+    </p>
+
+    <h1>Pesanan {{ $order->code }}</h1>
+
+    @if(session('status') || session('success'))
+        <p class="flash">
+            {{ session('success') ?? session('status') }}
+        </p>
+    @endif
+
+    @if($errors->any())
+        <p class="flash">{{ $errors->first() }}</p>
+    @endif
+
+    {{-- DETAIL PESANAN --}}
+    <section class="panel">
+        <h3>Detail Pesanan</h3>
+
+        <div class="row">
+            Pelanggan: <b>{{ $order->customer->name }}</b>
+        </div>
+
+        @if($order->package)
+            <div class="row">
+                Paket: {{ $order->package->name }}
+            </div>
+
+            <div class="row">
+                Tanggal:
+                {{ $order->event_date
+                    ? \Carbon\Carbon::parse($order->event_date)->format('d F Y')
+                    : '-' }}
+                ·
+                {{ $order->event_time
+                    ? substr((string) $order->event_time, 0, 5)
+                    : 'Jam belum ditentukan' }}
+            </div>
+
+            <div class="row">
+                Lokasi: {{ $order->event_location ?: '-' }}
+            </div>
+        @else
+            <div class="row">
+                Jenis pesanan: <b>Rental Mandiri</b>
+            </div>
+        @endif
+
+        @if($order->addons->isNotEmpty())
+            <div class="addon-list">
+                <h4>Add-on Tambahan</h4>
+                @foreach($order->addons as $addon)
+                    <div class="addon-item">
+                        <span>{{ $addon->name }}</span>
+                        <strong>
+                            Rp {{ number_format((float) $addon->pivot->price_at_order, 0, ',', '.') }}
+                        </strong>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        <div class="row">
+            Catatan: {{ $order->notes ?: '-' }}
+        </div>
+
+        <div class="row">
+            Status:
+            <b>{{ str_replace('_', ' ', ucfirst($order->status)) }}</b>
+        </div>
+
+        <div class="row">
+            Total:
+            Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}
+
+            · Sudah dibayar:
+            Rp {{ number_format($dibayar, 0, ',', '.') }}
+
+            · Sisa:
+            Rp {{ number_format($sisa, 0, ',', '.') }}
+        </div>
+    </section>
+
+    {{-- DETAIL DAN PENGEMBALIAN RENTAL --}}
+    @if($order->package_id === null && $order->rentals->isNotEmpty())
+        <section class="panel">
+            <h3>Detail Rental dan Pengembalian Barang</h3>
+
+            <p class="muted">
+                Catat jumlah barang berdasarkan kondisi saat dikembalikan.
+                Barang rusak dan hilang akan mengurangi stok rental.
+            </p>
+
+            @foreach($order->rentals as $rental)
+                @php
+                    $sudahKembali = (int) $rental->returns->sum('quantity');
+                    $sisaKembali = max(
+                        (int) $rental->quantity - $sudahKembali,
+                        0
+                    );
+
+                    $namaBarang = $rental->item_name_snapshot
+                        ?? $rental->inventoryItem?->name
+                        ?? 'Barang tidak diketahui';
+                @endphp
+
+                <div class="row">
+                    <h4>{{ $namaBarang }}</h4>
+
+                    <div>
+                        Jumlah disewa:
+                        <b>{{ $rental->quantity }}</b>
+                    </div>
+
+                    <div>
+                        Periode:
+                        {{ \Carbon\Carbon::parse($rental->start_date)->format('d/m/Y') }}
+                        –
+                        {{ \Carbon\Carbon::parse($rental->end_date)->format('d/m/Y') }}
+                    </div>
+
+                    <div>
+                        Sudah direkonsiliasi:
+                        <b>{{ $sudahKembali }}</b>
+                        dari {{ $rental->quantity }}
+                    </div>
+
+                    <div>
+                        Belum direkonsiliasi:
+                        <b>{{ $sisaKembali }}</b>
+                    </div>
+                </div>
+
+                @if($rental->returns->isNotEmpty())
+                    <h4>Riwayat Pengembalian</h4>
+
+                    @foreach($rental->returns as $return)
+                        <div class="history">
+                            <b>{{ ucfirst($return->condition) }}</b>
+                            · Jumlah: {{ $return->quantity }}
+
+                            <div class="muted">
+                                Dicatat oleh:
+                                {{ $return->returnedBy->name ?? '-' }}
+                                ·
+                                {{ $return->returned_at
+                                    ? \Carbon\Carbon::parse($return->returned_at)->format('d/m/Y H:i')
+                                    : '-' }}
+                            </div>
+
+                            @if($return->notes)
+                                <div>
+                                    Catatan: {{ $return->notes }}
+                                </div>
+                            @endif
+                        </div>
+                    @endforeach
+                @endif
+            @endforeach
+
+            {{-- FORM PENCATATAN PENGEMBALIAN --}}
+            @if(
+                $order->status === 'approved' &&
+                $order->rentals->contains(function ($rental) {
+                    return (int) $rental->returns->sum('quantity')
+                        < (int) $rental->quantity;
+                 })
+            )
+
+
+                <hr>
+
+                <h4>Catat Pengembalian Barang</h4>
+
+                <p class="muted">
+                    Isi jumlah pada kondisi yang sesuai.
+                    Kosongkan jika tidak ada barang dalam kondisi tersebut.
+                </p>
+
+                <form method="POST"
+                      action="{{ route('owner.rental-returns.store', $order) }}">
+                    @csrf
+
+                    @foreach($order->rentals as $rental)
+                        @php
+                            $sudahKembali = (int) $rental->returns->sum('quantity');
+                            $sisaKembali = max(
+                                (int) $rental->quantity - $sudahKembali,
+                                0
+                            );
+
+                            $namaBarang = $rental->item_name_snapshot
+                                ?? $rental->inventoryItem?->name
+                                ?? 'Barang tidak diketahui';
+                        @endphp
+
+                        @if($sisaKembali > 0)
+                            <div class="row">
+                                <b>{{ $namaBarang }}</b>
+                                <div class="muted">
+                                    Sisa yang belum direkonsiliasi: {{ $sisaKembali }}
+                                </div>
+
+                                @foreach([
+                                    'baik' => 'Baik',
+                                    'rusak' => 'Rusak',
+                                    'hilang' => 'Hilang',
+                                ] as $condition => $label)
+                                    @php
+                                        $index = $rentalIndex * 3
+                                            + $loop->index;
+                                    @endphp
+
+                                    <div class="return-row">
+                                        <div>
+                                            <label>{{ $label }}</label>
+                                            <input type="hidden"
+                                                   name="returns[{{ $index }}][order_rental_id]"
+                                                   value="{{ $rental->id }}">
+
+                                            <input type="hidden"
+                                                   name="returns[{{ $index }}][condition]"
+                                                   value="{{ $condition }}">
+
+                                            <input type="number"
+                                                   name="returns[{{ $index }}][quantity]"
+                                                   min="1"
+                                                   max="{{ $sisaKembali }}"
+                                                   placeholder="Jumlah {{ strtolower($label) }}">
+                                        </div>
+
+                                        <div>
+                                            <label>Catatan {{ strtolower($label) }}</label>
+                                            <input type="text"
+                                                   name="returns[{{ $index }}][notes]"
+                                                   maxlength="1000"
+                                                   placeholder="Opsional">
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        @php
+                            $rentalIndex++;
+                        @endphp
+                    @endforeach
+
+                    <div class="actions">
+                        <button type="submit"
+                                class="btn"
+                                onclick="return confirm('Simpan pencatatan pengembalian barang ini?')">
+                            Simpan Pengembalian
+                        </button>
+                    </div>
+                </form>
+            @elseif($order->status === 'completed')
+                <p class="flash">
+                    Seluruh barang rental sudah direkonsiliasi.
+                    Pesanan telah selesai.
+                </p>
+            @else
+                <p class="muted">
+                    Pengembalian dapat dicatat setelah pesanan disetujui.
+                </p>
+            @endif
+        </section>
+    @endif
+
+    {{-- RIWAYAT PEMBAYARAN --}}
+    <section class="panel">
+        <h3>Riwayat Pembayaran</h3>
+
+        @forelse($order->payments as $p)
+            <div class="row">
+                <b>{{ strtoupper($p->type) }}</b>
+                · {{ $p->method }}
+                · Rp {{ number_format((float) $p->amount, 0, ',', '.') }}
+
+                <div class="muted">
+                    Status: {{ $p->status }}
+                </div>
+
+                @if($p->proof_path)
+                    <a target="_blank"
+                       rel="noopener"
+                       href="{{ $p->proof_url }}">
+                        Lihat bukti pembayaran
+                    </a>
+                @endif
+
+                @if($p->status === 'pending' && $p->type === 'dp')
+                    <div class="actions">
+                        <form method="POST"
+                              action="{{ route('owner.dp.setujui', $order) }}">
+                            @csrf
+
+                            <button class="btn"
+                                    onclick="return confirm('Setujui bukti DP ini?')">
+                                Setujui DP
+                            </button>
+                        </form>
+
+                        <form method="POST"
+                              action="{{ route('owner.dp.tolak', $order) }}">
+                            @csrf
+
+                            <input name="reason"
+                                   required
+                                   placeholder="Alasan penolakan">
+
+                            <button class="btn red">
+                                Tolak DP
+                            </button>
+                        </form>
+                    </div>
+
+                @elseif($p->status === 'pending' && $p->type === 'pelunasan')
+                    <div class="actions">
+                        <form method="POST"
+                              action="{{ route('owner.pelunasan.verifikasi', $p) }}">
+                            @csrf
+
+                            <button class="btn">
+                                Verifikasi Pelunasan
+                            </button>
+                        </form>
+
+                        <form method="POST"
+                              action="{{ route('owner.pelunasan.tolak', $p) }}">
+                            @csrf
+
+                            <input name="reason"
+                                   required
+                                   placeholder="Alasan penolakan">
+
+                            <button class="btn red">
+                                Tolak Pelunasan
+                            </button>
+                        </form>
+                    </div>
+                @endif
+            </div>
+        @empty
+            <p class="muted">Belum ada pembayaran.</p>
+        @endforelse
+    </section>
+
+    {{-- PENUGASAN KORLAP DAN HONORARIUM UNTUK PESANAN ACARA --}}
+    @if($order->package_id !== null)
+        <section class="panel">
+            <h3>Penugasan Korlap</h3>
+
+            @php
+                $korlapAktif = $order->assignments->first(
+                    fn($a) => $a->role === 'korlap'
+                        && in_array($a->status, ['diterima', 'ditawarkan'])
+                );
+            @endphp
+
+            @if($korlapAktif)
+                <p>
+                    Korlap:
+                    <b>{{ $korlapAktif->user->name ?? '-' }}</b>
+                    ({{ $korlapAktif->status }})
+                </p>
+            @else
+                <p class="muted">
+                    Belum ada Korlap yang ditugaskan.
+                </p>
+            @endif
+
+            @if($order->status === 'approved')
+                <form method="POST"
+                      action="{{ route('owner.korlap.tugaskan', $order) }}">
+                    @csrf
+
+                    <label for="korlap_id">
+                        Pilih Korlap yang tersedia
+                    </label>
+
+                    <br>
+
+                    <select name="korlap_id" id="korlap_id" required>
+                        <option value="">-- Pilih Korlap --</option>
+
+                        @foreach($korlapTersedia as $k)
+                            <option value="{{ $k->id }}">
+                                {{ $k->name }}
+                            </option>
+                        @endforeach
+                    </select>
+
+                    <button class="btn">
+                        Tugaskan Korlap
+                    </button>
+                </form>
+            @else
+                <p class="muted">
+                    Korlap dapat ditugaskan setelah DP disetujui.
+                </p>
+            @endif
+
+            <div style="margin-top: 20px;">
+                <a href="{{ route('owner.honorarium.index', $order->id) }}"
+                   class="btn">
+                    Kelola Honorarium
+                </a>
+            </div>
+        </section>
+    @endif
+
+</main>
+@endsection
+
+========== 2. MIGRASI TERKAIT ==========
+
+===== FILE: database/migrations/2026_12_10_172359_add_subcategory_and_unit_label_to_inventory_items_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->string('subcategory', 100)->nullable();
+            $table->string('unit_label', 20)->default('Unit');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->dropColumn(['subcategory', 'unit_label']);
+        });
+    }
+};
+
+
+===== FILE: database/migrations/2026_12_10_172359_add_subcategory_and_unit_label_to_inventory_items_table.php.save =====
+
+
+<?ph
+
+exit
+
+
+
+
+q
+
+
+
+
+
+
+
+
+
+
+
+p
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            //
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            //
+        });
+    }
+};
+
+
+
+
+
+wq
+q
+q
+
+q
+q
+q
+q
+q
+dewa
+
+
+
+
+
+
+
+
+
+===== FILE: database/migrations/2026_12_10_172359_add_subcategory_and_unit_label_to_inventory_items_table.phpy =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->string('subcategory', 100)->nullable();
+            $table->string('unit_label', 20)->default('Unit');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->dropColumn(['subcategory', 'unit_label']);
+        });
+    }
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->string('subcategory', 100)->nullable();
+            $table->string('unit_label', 20)->default('Unit');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->dropColumn(['subcategory', 'unit_label']);
+        });
+    }
+};
+
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->string('subcategory', 100)->nullable();
+            $table->string('unit_label', 20)->default('Unit');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('inventory_items', function (Blueprint $table) {
+            $table->dropColumn(['subcategory', 'unit_label']);
+        });
+    }
+};
+
+
+===== FILE: database/migrations/2026_12_09_171521_create_rental_returns_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('rental_returns', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('order_rental_id')
+                ->constrained('order_rentals')
+                ->cascadeOnDelete();
+
+            $table->integer('quantity')
+                ->unsigned();
+
+            $table->enum('condition', ['baik', 'rusak', 'hilang']);
+
+            $table->text('notes')->nullable();
+
+            $table->foreignId('returned_by')
+                ->constrained('users');
+
+            $table->timestampTz('returned_at')->useCurrent();
+
+            $table->index(['order_rental_id', 'condition']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('rental_returns');
+    }
+};
+
+===== FILE: database/migrations/2026_12_09_180000_complete_rental_module.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\File;
+
+/**
+ * MODUL RENTAL LENGKAP — Sanggar Tri Arga.
+ *
+ * Membangun seluruh bagian database khusus rental:
+ *   1. Nilai enum pembayaran rental  : 'rental_dp' dan 'rental_pelunasan'
+ *   2. Tabel kuota rental            : rental_quota (TERPISAH dari daily_quota acara)
+ *   3. Setting aplikasi rental       : max_rental_units_per_day, rental_dp_percent
+ *   4. Fungsi, trigger, dan view     : dimuat dari database/sql/05_rental_module.sql
+ *      (perhitungan harga, validasi stok/ketersediaan, pemakaian kuota,
+ *       aturan pembayaran, pembatalan, penyelesaian, v_rental_ringkas)
+ *
+ * Catatan: migrasi ini berjalan TANPA transaksi ($withinTransaction = false)
+ * karena ALTER TYPE ... ADD VALUE pada PostgreSQL tidak boleh digabung dengan
+ * pemakaiannya dalam satu transaksi. Berkas 05 sudah idempotent, jadi migrasi
+ * ini juga aman dijalankan ulang.
+ */
+return new class extends Migration
+{
+    public $withinTransaction = false;
+
+    public function up(): void
+    {
+        // 1) Nilai enum baru untuk pembayaran rental (dikomit satu per satu)
+        DB::statement("ALTER TYPE payment_type ADD VALUE IF NOT EXISTS 'rental_dp'");
+        DB::statement("ALTER TYPE payment_type ADD VALUE IF NOT EXISTS 'rental_pelunasan'");
+
+        // 2) Tabel kuota rental — terpisah dari daily_quota milik acara
+        if (!Schema::hasTable('rental_quota')) {
+            Schema::create('rental_quota', function (Blueprint $table) {
+                $table->date('quota_date')->primary();
+                $table->integer('booked_units')->default(0);
+                $table->timestampTz('updated_at')->useCurrent();
+            });
+            DB::statement('ALTER TABLE rental_quota ADD CONSTRAINT rental_quota_booked_units_check CHECK (booked_units >= 0)');
+        }
+
+        // 3) Setting aplikasi khusus rental
+        DB::table('app_settings')->insertOrIgnore([
+            [
+                'key'         => 'max_rental_units_per_day',
+                'value'       => '5',
+                'description' => 'Kuota maksimal unit barang rental yang mulai disewa per hari',
+            ],
+            [
+                'key'         => 'rental_dp_percent',
+                'value'       => '50',
+                'description' => 'Persentase minimal DP untuk pembayaran rental',
+            ],
+        ]);
+
+        // 4) Fungsi, trigger, dan view rental dari berkas SQL
+        $berkas = database_path('sql/05_rental_module.sql');
+        if (File::exists($berkas)) {
+            DB::unprepared((string) File::get($berkas));
+        }
+    }
+
+    public function down(): void
+    {
+        $berkas = database_path('sql/96_drop_rental_module.sql');
+        if (File::exists($berkas)) {
+            DB::unprepared((string) File::get($berkas));
+        }
+        Schema::dropIfExists('rental_quota');
+
+        // Nilai enum 'rental_dp'/'rental_pelunasan' tidak dapat dihapus pada
+        // PostgreSQL; biarkan (tidak berpengaruh bila modul tidak dipakai).
+    }
+};
+
+===== FILE: database/migrations/2026_11_10_070211_add_contact_fields_to_orders_table.php =====
+
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('orders', function (Blueprint $table) {
+            $table->string('contact_name', 150)->nullable();
+            $table->string('contact_phone', 30)->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('orders', function (Blueprint $table) {
+            $table->dropColumn([
+                'contact_name',
+                'contact_phone',
+            ]);
+        });
+    }
+};
+
+========== 3. DAFTAR GAMBAR ==========
+public/images/Baju Baldu Marun Prp.png
+public/images/Baju Baldu Marun.png
+public/images/Baju Baldu Merah Strip Gold copy Prp.png
+public/images/Baju Baldu Merah Strip Gold.png
+public/images/Baju Baldu Oranye.png
+public/images/Baju Bordir Hijau Aceh.png
+public/images/Baju Satin Biru.png
+public/images/Baju Satin Hijau Lk Aceh.png
+public/images/Baju Satin Merah Gold Mandailing.png
+public/images/Baju Satin Merah Prp.png
+public/images/Baju Satin Merah.png
+public/images/Baju Satin Pink Lk Aceh.png
+public/images/Blazer Hitam Mandailing.png
+public/images/Bros Mandailing.png
+public/images/Bulang Mandailing.png
+public/images/Celana Baldu Marun.png
+public/images/Celana Baldu Merah Strip Gold.png
+public/images/Celana Baldu Oranye.png
+public/images/Celana Bordir Hijau Aceh.png
+public/images/Celana Satin Biru.png
+public/images/Celana Satin Hitam Aceh.png
+public/images/Celana Satin Merah.png
+public/images/Destar Hitam.png
+public/images/Destar Kuning.png
+public/images/Destar Merah.png
+public/images/Kain Slempang Mandailing.png
+public/images/Kain Songket Mandailing Lk.png
+public/images/Kalung Mandailing.png
+public/images/Keranjang Merah.png
+public/images/Rok Baldu Merah Strip Gold.png
+public/images/Rok Satin Merah.png
+public/images/Slempang Aceh.png
+public/images/Songket Hitam Mandailing.png
+public/images/Songket Hitam Minang.png
+public/images/Tokah Hitam.png
+public/images/Topi Aceh.png
+public/images/Topi Mandailing.png
+public/images/bansi.png
+public/images/bass.png
+public/images/coverbajuadat.png
+public/images/coverkatalogalatmusik.png
+public/images/drum.png
+public/images/flute.png
+public/images/gitarakustik.png
+public/images/gitarlistrik.png
+public/images/jimbe.png
+public/images/logo.png
+public/images/musik & karawitan.png
+public/images/pertunjukan tari.png
+public/images/sarunai.png
+public/images/suling.png
+public/images/syntesizerdigital.png
+public/images/talempongcanang.png
+public/images/talempongpakcik.png
+public/images/talempongritmis.png
+public/images/tambur.png
+public/images/tari tradisisonal.png
+
+========== 4. STRUKTUR DATABASE ==========
+"=== KOLOM TABEL ===" // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:1
+array:55 [
+  0 => {#6747
+    +"table_name": "inventory_items"
+    +"column_name": "id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  1 => {#6543
+    +"table_name": "inventory_items"
+    +"column_name": "code"
+    +"data_type": "character varying"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  2 => {#6746
+    +"table_name": "inventory_items"
+    +"column_name": "name"
+    +"data_type": "character varying"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  3 => {#6745
+    +"table_name": "inventory_items"
+    +"column_name": "category"
+    +"data_type": "USER-DEFINED"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  4 => {#6743
+    +"table_name": "inventory_items"
+    +"column_name": "status"
+    +"data_type": "USER-DEFINED"
+    +"is_nullable": "NO"
+    +"column_default": "'tersedia'::item_status"
+  }
+  5 => {#6742
+    +"table_name": "inventory_items"
+    +"column_name": "description"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  6 => {#6741
+    +"table_name": "inventory_items"
+    +"column_name": "image_url"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  7 => {#6740
+    +"table_name": "inventory_items"
+    +"column_name": "created_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "NO"
+    +"column_default": "now()"
+  }
+  8 => {#6739
+    +"table_name": "inventory_items"
+    +"column_name": "updated_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "NO"
+    +"column_default": "now()"
+  }
+  9 => {#6738
+    +"table_name": "inventory_items"
+    +"column_name": "stock_quantity"
+    +"data_type": "integer"
+    +"is_nullable": "NO"
+    +"column_default": "1"
+  }
+  10 => {#6737
+    +"table_name": "inventory_items"
+    +"column_name": "rental_price"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": "0"
+  }
+  11 => {#6736
+    +"table_name": "inventory_items"
+    +"column_name": "subcategory"
+    +"data_type": "character varying"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  12 => {#6735
+    +"table_name": "inventory_items"
+    +"column_name": "unit_label"
+    +"data_type": "character varying"
+    +"is_nullable": "NO"
+    +"column_default": "'Unit'::character varying"
+  }
+  13 => {#6734
+    +"table_name": "item_loans"
+    +"column_name": "id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  14 => {#6733
+    +"table_name": "item_loans"
+    +"column_name": "item_id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  15 => {#6732
+    +"table_name": "item_loans"
+    +"column_name": "order_id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  16 => {#6731
+    +"table_name": "item_loans"
+    +"column_name": "borrowed_by"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  17 => {#6730
+    +"table_name": "item_loans"
+    +"column_name": "borrowed_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "NO"
+    +"column_default": "now()"
+  }
+  18 => {#6729
+    +"table_name": "item_loans"
+    +"column_name": "returned_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  19 => {#6728
+    +"table_name": "item_loans"
+    +"column_name": "returned_by"
+    +"data_type": "bigint"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  20 => {#6727
+    +"table_name": "item_loans"
+    +"column_name": "return_condition"
+    +"data_type": "USER-DEFINED"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  21 => {#6726
+    +"table_name": "item_loans"
+    +"column_name": "notes"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  22 => {#6725
+    +"table_name": "order_rentals"
+    +"column_name": "id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  23 => {#6724
+    +"table_name": "order_rentals"
+    +"column_name": "order_id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  24 => {#6723
+    +"table_name": "order_rentals"
+    +"column_name": "item_id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  25 => {#6722
+    +"table_name": "order_rentals"
+    +"column_name": "quantity"
+    +"data_type": "integer"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  26 => {#6721
+    +"table_name": "order_rentals"
+    +"column_name": "item_name_snapshot"
+    +"data_type": "character varying"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  27 => {#6720
+    +"table_name": "order_rentals"
+    +"column_name": "price_at_order"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  28 => {#6719
+    +"table_name": "order_rentals"
+    +"column_name": "start_date"
+    +"data_type": "date"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  29 => {#6718
+    +"table_name": "order_rentals"
+    +"column_name": "end_date"
+    +"data_type": "date"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  30 => {#6717
+    +"table_name": "order_rentals"
+    +"column_name": "subtotal"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  31 => {#6716
+    +"table_name": "orders"
+    +"column_name": "id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  32 => {#6715
+    +"table_name": "orders"
+    +"column_name": "code"
+    +"data_type": "character varying"
+    +"is_nullable": "NO"
+    +"column_default": "fn_generate_order_code()"
+  }
+  33 => {#6714
+    +"table_name": "orders"
+    +"column_name": "customer_id"
+    +"data_type": "bigint"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  34 => {#6713
+    +"table_name": "orders"
+    +"column_name": "package_id"
+    +"data_type": "bigint"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  35 => {#6712
+    +"table_name": "orders"
+    +"column_name": "event_date"
+    +"data_type": "date"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  36 => {#6711
+    +"table_name": "orders"
+    +"column_name": "event_time"
+    +"data_type": "time without time zone"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  37 => {#6710
+    +"table_name": "orders"
+    +"column_name": "event_location"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  38 => {#6709
+    +"table_name": "orders"
+    +"column_name": "notes"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  39 => {#6708
+    +"table_name": "orders"
+    +"column_name": "status"
+    +"data_type": "USER-DEFINED"
+    +"is_nullable": "NO"
+    +"column_default": "'pending_verification'::order_status"
+  }
+  40 => {#6707
+    +"table_name": "orders"
+    +"column_name": "package_price"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": "0"
+  }
+  41 => {#6706
+    +"table_name": "orders"
+    +"column_name": "addons_total"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": "0"
+  }
+  42 => {#6705
+    +"table_name": "orders"
+    +"column_name": "total_amount"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  43 => {#6704
+    +"table_name": "orders"
+    +"column_name": "min_dp_amount"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": null
+  }
+  44 => {#6703
+    +"table_name": "orders"
+    +"column_name": "compensation_amount"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": "0"
+  }
+  45 => {#6702
+    +"table_name": "orders"
+    +"column_name": "cancel_reason"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  46 => {#6701
+    +"table_name": "orders"
+    +"column_name": "cancelled_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  47 => {#6700
+    +"table_name": "orders"
+    +"column_name": "completed_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  48 => {#6699
+    +"table_name": "orders"
+    +"column_name": "field_report"
+    +"data_type": "text"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  49 => {#6698
+    +"table_name": "orders"
+    +"column_name": "lunas_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  50 => {#6697
+    +"table_name": "orders"
+    +"column_name": "created_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "NO"
+    +"column_default": "now()"
+  }
+  51 => {#6696
+    +"table_name": "orders"
+    +"column_name": "updated_at"
+    +"data_type": "timestamp with time zone"
+    +"is_nullable": "NO"
+    +"column_default": "now()"
+  }
+  52 => {#6695
+    +"table_name": "orders"
+    +"column_name": "contact_name"
+    +"data_type": "character varying"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  53 => {#6694
+    +"table_name": "orders"
+    +"column_name": "contact_phone"
+    +"data_type": "character varying"
+    +"is_nullable": "YES"
+    +"column_default": null
+  }
+  54 => {#6693
+    +"table_name": "orders"
+    +"column_name": "rentals_total"
+    +"data_type": "numeric"
+    +"is_nullable": "NO"
+    +"column_default": "0"
+  }
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:2
+"=== CONSTRAINT DAN FOREIGN KEY ===" // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:3
+array:46 [
+  0 => {#6698
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "id"
+  }
+  1 => {#6693
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_code_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "code"
+  }
+  2 => {#6696
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_name_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "name"
+  }
+  3 => {#6697
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_category_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "category"
+  }
+  4 => {#6699
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_status_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "status"
+  }
+  5 => {#6700
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_created_at_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "created_at"
+  }
+  6 => {#6701
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_updated_at_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "updated_at"
+  }
+  7 => {#6702
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_stock_quantity_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "stock_quantity"
+  }
+  8 => {#6703
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_rental_price_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "rental_price"
+  }
+  9 => {#6704
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_code_key"
+    +"constraint_type": "UNIQUE"
+    +"column_name": "code"
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "code"
+  }
+  10 => {#6705
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_pkey"
+    +"constraint_type": "PRIMARY KEY"
+    +"column_name": "id"
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "id"
+  }
+  11 => {#6706
+    +"table_name": "inventory_items"
+    +"constraint_name": "inventory_items_unit_label_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "unit_label"
+  }
+  12 => {#6707
+    +"table_name": "item_loans"
+    +"constraint_name": "chk_loans_return"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "return_condition"
+  }
+  13 => {#6708
+    +"table_name": "item_loans"
+    +"constraint_name": "chk_loans_return"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "returned_at"
+  }
+  14 => {#6709
+    +"table_name": "item_loans"
+    +"constraint_name": "chk_loans_return"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "returned_by"
+  }
+  15 => {#6710
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "id"
+  }
+  16 => {#6711
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_item_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "item_id"
+  }
+  17 => {#6712
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_order_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "order_id"
+  }
+  18 => {#6713
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_borrowed_by_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "borrowed_by"
+  }
+  19 => {#6714
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_borrowed_at_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "item_loans"
+    +"referenced_column": "borrowed_at"
+  }
+  20 => {#6715
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_pkey"
+    +"constraint_type": "PRIMARY KEY"
+    +"column_name": "id"
+    +"referenced_table": "item_loans"
+    +"referenced_column": "id"
+  }
+  21 => {#6716
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_borrowed_by_fkey"
+    +"constraint_type": "FOREIGN KEY"
+    +"column_name": "borrowed_by"
+    +"referenced_table": "users"
+    +"referenced_column": "id"
+  }
+  22 => {#6717
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_item_id_fkey"
+    +"constraint_type": "FOREIGN KEY"
+    +"column_name": "item_id"
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "id"
+  }
+  23 => {#6718
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_order_id_fkey"
+    +"constraint_type": "FOREIGN KEY"
+    +"column_name": "order_id"
+    +"referenced_table": "orders"
+    +"referenced_column": "id"
+  }
+  24 => {#6719
+    +"table_name": "item_loans"
+    +"constraint_name": "item_loans_returned_by_fkey"
+    +"constraint_type": "FOREIGN KEY"
+    +"column_name": "returned_by"
+    +"referenced_table": "users"
+    +"referenced_column": "id"
+  }
+  25 => {#6720
+    +"table_name": "order_rentals"
+    +"constraint_name": "chk_rental_dates"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "end_date"
+  }
+  26 => {#6721
+    +"table_name": "order_rentals"
+    +"constraint_name": "chk_rental_dates"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "start_date"
+  }
+  27 => {#6722
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_price_at_order_check"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "price_at_order"
+  }
+  28 => {#6723
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_quantity_check"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "quantity"
+  }
+  29 => {#6724
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_subtotal_check"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "subtotal"
+  }
+  30 => {#6725
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "id"
+  }
+  31 => {#6726
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_order_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "order_id"
+  }
+  32 => {#6727
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_item_id_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "item_id"
+  }
+  33 => {#6728
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_quantity_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "quantity"
+  }
+  34 => {#6729
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_item_name_snapshot_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "item_name_snapshot"
+  }
+  35 => {#6730
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_price_at_order_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "price_at_order"
+  }
+  36 => {#6731
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_start_date_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "start_date"
+  }
+  37 => {#6732
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_end_date_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "end_date"
+  }
+  38 => {#6733
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_subtotal_not_null"
+    +"constraint_type": "CHECK"
+    +"column_name": null
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "subtotal"
+  }
+  39 => {#6734
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_pkey"
+    +"constraint_type": "PRIMARY KEY"
+    +"column_name": "id"
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "id"
+  }
+  40 => {#6735
+    +"table_name": "order_rentals"
+    +"constraint_name": "uq_order_rental_item"
+    +"constraint_type": "UNIQUE"
+    +"column_name": "order_id"
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "item_id"
+  }
+  41 => {#6736
+    +"table_name": "order_rentals"
+    +"constraint_name": "uq_order_rental_item"
+    +"constraint_type": "UNIQUE"
+    +"column_name": "order_id"
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "order_id"
+  }
+  42 => {#6737
+    +"table_name": "order_rentals"
+    +"constraint_name": "uq_order_rental_item"
+    +"constraint_type": "UNIQUE"
+    +"column_name": "item_id"
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "item_id"
+  }
+  43 => {#6738
+    +"table_name": "order_rentals"
+    +"constraint_name": "uq_order_rental_item"
+    +"constraint_type": "UNIQUE"
+    +"column_name": "item_id"
+    +"referenced_table": "order_rentals"
+    +"referenced_column": "order_id"
+  }
+  44 => {#6739
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_item_id_fkey"
+    +"constraint_type": "FOREIGN KEY"
+    +"column_name": "item_id"
+    +"referenced_table": "inventory_items"
+    +"referenced_column": "id"
+  }
+  45 => {#6740
+    +"table_name": "order_rentals"
+    +"constraint_name": "order_rentals_order_id_fkey"
+    +"constraint_type": "FOREIGN KEY"
+    +"column_name": "order_id"
+    +"referenced_table": "orders"
+    +"referenced_column": "id"
+  }
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:4
+"=== TRIGGER ===" // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:5
+array:4 [
+  0 => {#6735
+    +"table_name": "inventory_items"
+    +"tgname": "trg_inventory_items_updated_at"
+    +"definition": "CREATE TRIGGER trg_inventory_items_updated_at BEFORE UPDATE ON public.inventory_items FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at()"
+  }
+  1 => {#6740
+    +"table_name": "order_rentals"
+    +"tgname": "trg_order_rentals_after"
+    +"definition": "CREATE TRIGGER trg_order_rentals_after AFTER INSERT OR DELETE OR UPDATE ON public.order_rentals FOR EACH ROW EXECUTE FUNCTION trg_rentals_after()"
+  }
+  2 => {#6737
+    +"table_name": "order_rentals"
+    +"tgname": "trg_order_rentals_before_delete"
+    +"definition": "CREATE TRIGGER trg_order_rentals_before_delete BEFORE DELETE ON public.order_rentals FOR EACH ROW EXECUTE FUNCTION trg_rentals_before_delete()"
+  }
+  3 => {#6736
+    +"table_name": "order_rentals"
+    +"tgname": "trg_order_rentals_guard"
+    +"definition": "CREATE TRIGGER trg_order_rentals_guard BEFORE INSERT OR UPDATE ON public.order_rentals FOR EACH ROW EXECUTE FUNCTION trg_rentals_guard()"
+  }
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:6
+"=== STATUS INVENTARIS ===" // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:7
+array:4 [
+  0 => {#6730
+    +"enumlabel": "tersedia"
+  }
+  1 => {#6736
+    +"enumlabel": "dipinjam"
+  }
+  2 => {#6735
+    +"enumlabel": "rusak"
+  }
+  3 => {#6738
+    +"enumlabel": "hilang"
+  }
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:8
+"=== SELURUH INVENTARIS SAAT INI ===" // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:9
+Illuminate\Support\Collection {#6727
+  #items: array:38 [
+    0 => {#6738
+      +"id": 1
+      +"code": "ALT-001"
+      +"name": "Bass"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Alat musik petik bass modern"
+      +"image_url": "images/bass.png"
+      +"created_at": "2026-10-13 09:26:22.056557+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "430000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    1 => {#6729
+      +"id": 2
+      +"code": "ALT-002"
+      +"name": "Gitar Listrik"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gitar elektrik untuk pertunjukan"
+      +"image_url": "images/gitarlistrik.png"
+      +"created_at": "2026-10-13 09:26:22.062051+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "470000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    2 => {#6733
+      +"id": 3
+      +"code": "ALT-003"
+      +"name": "Gitar Akustik"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gitar akustik standar"
+      +"image_url": "images/gitarakustik.png"
+      +"created_at": "2026-10-13 09:26:22.063041+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "260000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    3 => {#6732
+      +"id": 4
+      +"code": "ALT-004"
+      +"name": "Drum"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Set drum akustik lengkap"
+      +"image_url": "images/drum.png"
+      +"created_at": "2026-10-13 09:26:22.063893+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "430000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    4 => {#6739
+      +"id": 5
+      +"code": "ALT-005"
+      +"name": "Talempong Melody"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gong kecil melodis khas Minang"
+      +"image_url": "images/talempongcanang.png"
+      +"created_at": "2026-10-13 09:26:22.065568+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "430000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    5 => {#6728
+      +"id": 6
+      +"code": "ALT-006"
+      +"name": "Talempong Canang"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Perangkat musik tradisional"
+      +"image_url": "images/talempongcanang.png"
+      +"created_at": "2026-10-13 09:26:22.067126+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "200000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    6 => {#6737
+      +"id": 7
+      +"code": "ALT-007"
+      +"name": "Talempong Ritm"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Talempong pengatur tempo/ritme"
+      +"image_url": "images/talempongritmis.png"
+      +"created_at": "2026-10-13 09:26:22.068133+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "320000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    7 => {#6731
+      +"id": 8
+      +"code": "ALT-008"
+      +"name": "Talempong Pakcik"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Talempong ukuran khusus"
+      +"image_url": "images/talempongpakcik.png"
+      +"created_at": "2026-10-13 09:26:22.069006+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "220000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    8 => {#6734
+      +"id": 9
+      +"code": "ALT-009"
+      +"name": "Jimbei"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gendang perkusi tradisional"
+      +"image_url": "images/jimbe.png"
+      +"created_at": "2026-10-13 09:26:22.069765+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "330000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    9 => {#6726
+      +"id": 10
+      +"code": "ALT-010"
+      +"name": "Sarunai"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Alat musik tiup tradisional"
+      +"image_url": "images/sarunai.png"
+      +"created_at": "2026-10-13 09:26:22.070648+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "460000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    10 => {#6725
+      +"id": 11
+      +"code": "ALT-011"
+      +"name": "Sarunai"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Alat musik tiup tradisional"
+      +"image_url": "images/sarunai.png"
+      +"created_at": "2026-10-13 09:26:22.071837+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "440000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    11 => {#6724
+      +"id": 12
+      +"code": "ALT-012"
+      +"name": "Sarunai"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Alat musik tiup tradisional"
+      +"image_url": "images/sarunai.png"
+      +"created_at": "2026-10-13 09:26:22.073029+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "450000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    12 => {#6723
+      +"id": 13
+      +"code": "ALT-013"
+      +"name": "Suling"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling bambu tradisional"
+      +"image_url": "images/suling.png"
+      +"created_at": "2026-10-13 09:26:22.074303+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "380000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    13 => {#6722
+      +"id": 14
+      +"code": "ALT-014"
+      +"name": "Suling"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling bambu tradisional"
+      +"image_url": "images/suling.png"
+      +"created_at": "2026-10-13 09:26:22.075614+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "450000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    14 => {#6721
+      +"id": 15
+      +"code": "ALT-015"
+      +"name": "Suling"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling bambu tradisional"
+      +"image_url": "images/suling.png"
+      +"created_at": "2026-10-13 09:26:22.076892+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "330000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    15 => {#6720
+      +"id": 16
+      +"code": "ALT-016"
+      +"name": "Suling"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling bambu tradisional"
+      +"image_url": "images/suling.png"
+      +"created_at": "2026-10-13 09:26:22.07813+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "260000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    16 => {#6719
+      +"id": 17
+      +"code": "ALT-017"
+      +"name": "Suling"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling bambu tradisional"
+      +"image_url": "images/suling.png"
+      +"created_at": "2026-10-13 09:26:22.079233+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "290000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    17 => {#6718
+      +"id": 18
+      +"code": "ALT-018"
+      +"name": "Flute"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling tiup modern"
+      +"image_url": "images/flute.png"
+      +"created_at": "2026-10-13 09:26:22.080152+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "380000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    18 => {#6717
+      +"id": 19
+      +"code": "ALT-019"
+      +"name": "Flute"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling tiup modern"
+      +"image_url": "images/flute.png"
+      +"created_at": "2026-10-13 09:26:22.081014+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "270000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    19 => {#6716
+      +"id": 20
+      +"code": "ALT-020"
+      +"name": "Bansi"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling khas Minangkabau"
+      +"image_url": "images/bansi.png"
+      +"created_at": "2026-10-13 09:26:22.08204+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "330000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    20 => {#6715
+      +"id": 21
+      +"code": "ALT-021"
+      +"name": "Bansi"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling khas Minangkabau"
+      +"image_url": "images/bansi.png"
+      +"created_at": "2026-10-13 09:26:22.083391+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "420000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    21 => {#6714
+      +"id": 22
+      +"code": "ALT-022"
+      +"name": "Bansi"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Suling khas Minangkabau"
+      +"image_url": "images/bansi.png"
+      +"created_at": "2026-10-13 09:26:22.084633+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "240000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    22 => {#6713
+      +"id": 23
+      +"code": "ALT-023"
+      +"name": "Synthesizer Digital"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Keyboard synthesizer elektronik"
+      +"image_url": "images/syntesizerdigital.png"
+      +"created_at": "2026-10-13 09:26:22.085527+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "290000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    23 => {#6712
+      +"id": 24
+      +"code": "ALT-024"
+      +"name": "Tambur"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gendang besar tradisional"
+      +"image_url": "images/tambur.png"
+      +"created_at": "2026-10-13 09:26:22.086327+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "390000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    24 => {#6711
+      +"id": 25
+      +"code": "ALT-025"
+      +"name": "Tambur"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gendang besar tradisional"
+      +"image_url": "images/tambur.png"
+      +"created_at": "2026-10-13 09:26:22.087274+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "310000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    25 => {#6710
+      +"id": 26
+      +"code": "ALT-026"
+      +"name": "Tambur"
+      +"category": "alat_musik"
+      +"status": "tersedia"
+      +"description": "Gendang besar tradisional"
+      +"image_url": "images/tambur.png"
+      +"created_at": "2026-10-13 09:26:22.089038+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "330000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    26 => {#6709
+      +"id": 27
+      +"code": "KST-001"
+      +"name": "Kostum Tari Tradisional Standar"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.090454+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "50000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    27 => {#6708
+      +"id": 28
+      +"code": "KST-002"
+      +"name": "Kostum Tari Tradisional Standar"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.091931+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "60000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    28 => {#6707
+      +"id": 29
+      +"code": "KST-003"
+      +"name": "Kostum Tari Tradisional Standar"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.093018+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "50000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    29 => {#6706
+      +"id": 30
+      +"code": "KST-004"
+      +"name": "Kostum Tari Tradisional Standar"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.093856+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "70000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    30 => {#6705
+      +"id": 31
+      +"code": "KST-005"
+      +"name": "Kostum Tari Tradisional Standar"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.094591+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "50000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    31 => {#6704
+      +"id": 32
+      +"code": "KST-006"
+      +"name": "Kostum Tari Tradisional Standar"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.095282+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "60000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    32 => {#6703
+      +"id": 33
+      +"code": "KST-007"
+      +"name": "Kostum Tari Sambut"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.096214+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "60000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    33 => {#6702
+      +"id": 34
+      +"code": "KST-008"
+      +"name": "Kostum Tari Sambut"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.097648+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "70000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    34 => {#6701
+      +"id": 35
+      +"code": "KST-009"
+      +"name": "Kostum Tari Sambut"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.098946+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "70000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    35 => {#6700
+      +"id": 36
+      +"code": "KST-010"
+      +"name": "Kostum Tari Sambut"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.100259+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "70000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    36 => {#6699
+      +"id": 37
+      +"code": "KST-011"
+      +"name": "Kostum Tari Sambut"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.101248+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "50000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+    37 => {#6697
+      +"id": 38
+      +"code": "KST-012"
+      +"name": "Kostum Tari Sambut"
+      +"category": "kostum"
+      +"status": "tersedia"
+      +"description": "Kostum untuk pertunjukan tari"
+      +"image_url": "images/coverbajuadat.png"
+      +"created_at": "2026-10-13 09:26:22.102263+07"
+      +"updated_at": "2026-12-09 22:27:00.355407+07"
+      +"stock_quantity": 1
+      +"rental_price": "70000.00"
+      +"subcategory": null
+      +"unit_label": "Unit"
+    }
+  ]
+  #escapeWhenCastingToString: false
+} // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:10
+"=== REFERENSI TRANSAKSI INVENTARIS ===" // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:11
+array:38 [
+  0 => {#6702
+    +"id": 1
+    +"code": "ALT-001"
+    +"name": "Bass"
+    +"loans": 0
+    +"rentals": 1
+  }
+  1 => {#6727
+    +"id": 2
+    +"code": "ALT-002"
+    +"name": "Gitar Listrik"
+    +"loans": 0
+    +"rentals": 0
+  }
+  2 => {#6700
+    +"id": 3
+    +"code": "ALT-003"
+    +"name": "Gitar Akustik"
+    +"loans": 0
+    +"rentals": 0
+  }
+  3 => {#6701
+    +"id": 4
+    +"code": "ALT-004"
+    +"name": "Drum"
+    +"loans": 0
+    +"rentals": 0
+  }
+  4 => {#6703
+    +"id": 5
+    +"code": "ALT-005"
+    +"name": "Talempong Melody"
+    +"loans": 0
+    +"rentals": 0
+  }
+  5 => {#6704
+    +"id": 6
+    +"code": "ALT-006"
+    +"name": "Talempong Canang"
+    +"loans": 0
+    +"rentals": 0
+  }
+  6 => {#6705
+    +"id": 7
+    +"code": "ALT-007"
+    +"name": "Talempong Ritm"
+    +"loans": 0
+    +"rentals": 1
+  }
+  7 => {#6706
+    +"id": 8
+    +"code": "ALT-008"
+    +"name": "Talempong Pakcik"
+    +"loans": 0
+    +"rentals": 1
+  }
+  8 => {#6707
+    +"id": 9
+    +"code": "ALT-009"
+    +"name": "Jimbei"
+    +"loans": 0
+    +"rentals": 0
+  }
+  9 => {#6708
+    +"id": 10
+    +"code": "ALT-010"
+    +"name": "Sarunai"
+    +"loans": 0
+    +"rentals": 0
+  }
+  10 => {#6709
+    +"id": 11
+    +"code": "ALT-011"
+    +"name": "Sarunai"
+    +"loans": 0
+    +"rentals": 0
+  }
+  11 => {#6710
+    +"id": 12
+    +"code": "ALT-012"
+    +"name": "Sarunai"
+    +"loans": 0
+    +"rentals": 0
+  }
+  12 => {#6711
+    +"id": 13
+    +"code": "ALT-013"
+    +"name": "Suling"
+    +"loans": 0
+    +"rentals": 0
+  }
+  13 => {#6712
+    +"id": 14
+    +"code": "ALT-014"
+    +"name": "Suling"
+    +"loans": 0
+    +"rentals": 0
+  }
+  14 => {#6713
+    +"id": 15
+    +"code": "ALT-015"
+    +"name": "Suling"
+    +"loans": 0
+    +"rentals": 0
+  }
+  15 => {#6714
+    +"id": 16
+    +"code": "ALT-016"
+    +"name": "Suling"
+    +"loans": 0
+    +"rentals": 0
+  }
+  16 => {#6715
+    +"id": 17
+    +"code": "ALT-017"
+    +"name": "Suling"
+    +"loans": 0
+    +"rentals": 0
+  }
+  17 => {#6716
+    +"id": 18
+    +"code": "ALT-018"
+    +"name": "Flute"
+    +"loans": 0
+    +"rentals": 0
+  }
+  18 => {#6717
+    +"id": 19
+    +"code": "ALT-019"
+    +"name": "Flute"
+    +"loans": 0
+    +"rentals": 0
+  }
+  19 => {#6718
+    +"id": 20
+    +"code": "ALT-020"
+    +"name": "Bansi"
+    +"loans": 0
+    +"rentals": 1
+  }
+  20 => {#6719
+    +"id": 21
+    +"code": "ALT-021"
+    +"name": "Bansi"
+    +"loans": 0
+    +"rentals": 0
+  }
+  21 => {#6720
+    +"id": 22
+    +"code": "ALT-022"
+    +"name": "Bansi"
+    +"loans": 0
+    +"rentals": 0
+  }
+  22 => {#6721
+    +"id": 23
+    +"code": "ALT-023"
+    +"name": "Synthesizer Digital"
+    +"loans": 0
+    +"rentals": 0
+  }
+  23 => {#6722
+    +"id": 24
+    +"code": "ALT-024"
+    +"name": "Tambur"
+    +"loans": 0
+    +"rentals": 0
+  }
+  24 => {#6723
+    +"id": 25
+    +"code": "ALT-025"
+    +"name": "Tambur"
+    +"loans": 0
+    +"rentals": 0
+  }
+  25 => {#6724
+    +"id": 26
+    +"code": "ALT-026"
+    +"name": "Tambur"
+    +"loans": 0
+    +"rentals": 0
+  }
+  26 => {#6725
+    +"id": 27
+    +"code": "KST-001"
+    +"name": "Kostum Tari Tradisional Standar"
+    +"loans": 0
+    +"rentals": 0
+  }
+  27 => {#6726
+    +"id": 28
+    +"code": "KST-002"
+    +"name": "Kostum Tari Tradisional Standar"
+    +"loans": 0
+    +"rentals": 0
+  }
+  28 => {#6734
+    +"id": 29
+    +"code": "KST-003"
+    +"name": "Kostum Tari Tradisional Standar"
+    +"loans": 0
+    +"rentals": 0
+  }
+  29 => {#6731
+    +"id": 30
+    +"code": "KST-004"
+    +"name": "Kostum Tari Tradisional Standar"
+    +"loans": 0
+    +"rentals": 0
+  }
+  30 => {#6737
+    +"id": 31
+    +"code": "KST-005"
+    +"name": "Kostum Tari Tradisional Standar"
+    +"loans": 0
+    +"rentals": 0
+  }
+  31 => {#6728
+    +"id": 32
+    +"code": "KST-006"
+    +"name": "Kostum Tari Tradisional Standar"
+    +"loans": 0
+    +"rentals": 0
+  }
+  32 => {#6739
+    +"id": 33
+    +"code": "KST-007"
+    +"name": "Kostum Tari Sambut"
+    +"loans": 0
+    +"rentals": 0
+  }
+  33 => {#6732
+    +"id": 34
+    +"code": "KST-008"
+    +"name": "Kostum Tari Sambut"
+    +"loans": 0
+    +"rentals": 0
+  }
+  34 => {#6733
+    +"id": 35
+    +"code": "KST-009"
+    +"name": "Kostum Tari Sambut"
+    +"loans": 0
+    +"rentals": 0
+  }
+  35 => {#6729
+    +"id": 36
+    +"code": "KST-010"
+    +"name": "Kostum Tari Sambut"
+    +"loans": 0
+    +"rentals": 0
+  }
+  36 => {#6738
+    +"id": 37
+    +"code": "KST-011"
+    +"name": "Kostum Tari Sambut"
+    +"loans": 0
+    +"rentals": 0
+  }
+  37 => {#6730
+    +"id": 38
+    +"code": "KST-012"
+    +"name": "Kostum Tari Sambut"
+    +"loans": 0
+    +"rentals": 1
+  }
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:12

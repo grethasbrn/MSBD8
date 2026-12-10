@@ -299,9 +299,13 @@
                     @foreach($order->rentals as $rental)
                         @php
                             $sudahKembali = (int) $rental->returns->sum('quantity');
-                            $sisaKembali = max((int) $rental->quantity - $sudahKembali, 0);
-                            $namaBarang = $rental->inventoryItem?->name
-                                ?? $rental->item_name_snapshot
+                            $sisaKembali = max(
+                                (int) $rental->quantity - $sudahKembali,
+                                0
+                            );
+
+                            $namaBarang = $rental->item_name_snapshot
+                                ?? $rental->inventoryItem?->name
                                 ?? 'Barang tidak diketahui';
                         @endphp
 

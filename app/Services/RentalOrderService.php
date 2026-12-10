@@ -29,19 +29,46 @@ class RentalOrderService
     /** Daftar barang yang dapat disewa + sedia untuk rentang tanggal tertentu. */
     public function katalog(string $mulai, string $selesai): array
     {
-        $barang = DB::table('inventory_items as i')
+        $unit = DB::table('inventory_items as i')
             ->select(
                 'i.id', 'i.code', 'i.name', 'i.category', 'i.description',
                 'i.image_url', 'i.rental_price', 'i.stock_quantity',
             )
-            ->selectRaw('fn_rental_item_available(i.id, ?::date, ?::date) as tersedia', [$mulai, $selesai])
+            ->selectRaw(
+                'fn_rental_item_available(i.id, ?::date, ?::date) as tersedia',
+                [$mulai, $selesai]
+            )
             ->whereNotIn('i.status', ['rusak', 'hilang'])
             ->orderBy('i.category')
             ->orderBy('i.name')
-            ->get()
-            ->toArray();
+            ->orderBy('i.id')
+            ->get();
 
-        return array_map(fn ($b) => (array) $b, $barang);
+        return $unit
+            ->groupBy(fn ($b) => $b->category . '|' . mb_strtolower(trim($b->name)))
+            ->map(function ($grup) {
+                $contoh = $grup->first();
+                $idsTersedia = $grup
+                    ->filter(fn ($b) => (int) $b->tersedia > 0)
+                    ->pluck('id')
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => $contoh->id,
+                    'code' => $contoh->code,
+                    'name' => $contoh->name,
+                    'category' => $contoh->category,
+                    'description' => $contoh->description,
+                    'image_url' => $contoh->image_url,
+                    'rental_price' => $contoh->rental_price,
+                    'stock_quantity' => count($idsTersedia),
+                    'tersedia' => count($idsTersedia),
+                    'ids' => $idsTersedia,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /** Kalender kuota rental (per hari) untuk rentang tanggal. */
