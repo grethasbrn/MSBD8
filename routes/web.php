@@ -10,10 +10,12 @@ use App\Http\Controllers\Web\LogistikController;
 use App\Http\Controllers\Web\HonorariumController;
 use App\Http\Controllers\Web\LaporanController;
 use App\Http\Controllers\Web\OwnerPesananController;
-use App\Http\Middleware\EnsureWebRole;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Web\RentalController;
 use App\Http\Controllers\Web\RentalReturnController;
+use App\Http\Controllers\Web\RentalController;
+use App\Http\Controllers\Web\RentalPaymentAdminController;
+use App\Http\Middleware\EnsureWebRole;
+
 
 /* ---------- Halaman publik ---------- */
 Route::get('/', [BerandaController::class, 'index'])->name('beranda');
@@ -42,8 +44,6 @@ Route::middleware(EnsureWebRole::class . ':customer')->group(function () {
     Route::post('/pesanan/{order:code}/pelunasan', [PesananController::class, 'unggahPelunasan'])->name('pesanan.pelunasan');
     Route::post('/pesanan/{order:code}/batalkan', [PesananController::class, 'batalkan'])->name('pesanan.batalkan');
 
-    Route::get('/rental', [RentalController::class, 'create']) ->name('rental.create');
-    Route::post('/rental', [RentalController::class, 'store']) ->name('rental.store');
 });
 
 /* ---------- Dashboard pekerja ---------- */
@@ -56,6 +56,8 @@ foreach (['owner', 'korlap', 'helper', 'penari', 'pemusik'] as $peran) {
 
 Route::middleware(EnsureWebRole::class . ':owner')->prefix('owner')->name('owner.')->group(function () {
     Route::get('/pesanan', [DashboardController::class, 'ownerPesanan'])->name('pesanan.index');
+    Route::post('/pesanan/{order}/tolak', [DashboardController::class, 'tolakPesanan'])
+        ->name('pesanan.tolak');
     Route::post(
         '/pesanan/{order}/rental-returns',
         [RentalReturnController::class, 'store']
@@ -114,3 +116,26 @@ foreach (['helper', 'korlap'] as $peran) {
             )->name('logistik.return');
         });
 }
+/* ===== MODUL RENTAL — ditambahkan otomatis oleh installer (jangan edit blok ini) ===== */
+
+// Katalog & kutipan harga rental (publik)
+Route::get('/rental', [RentalController::class, 'index'])->name('rental.katalog');
+Route::post('/rental/kutipan', [RentalController::class, 'quote'])->name('rental.quote');
+
+// Pesanan rental (pelanggan & staf yang berwenang)
+Route::middleware('auth')->group(function () {
+    Route::post('/rental/pesan', [RentalController::class, 'store'])->name('rental.store');
+    Route::get('/rental/pesanan/{code}', [RentalController::class, 'show'])->name('rental.show');
+    Route::post('/rental/pesanan/{code}/pembayaran', [RentalController::class, 'uploadPembayaran'])->name('rental.pembayaran');
+    Route::post('/rental/pesanan/{code}/batalkan', [RentalController::class, 'batalkan'])->name('rental.batalkan');
+    Route::post('/rental/pesanan/{code}/pengembalian', [RentalController::class, 'catatPengembalian'])->name('rental.pengembalian');
+});
+
+// Verifikasi pembayaran rental (Owner)
+Route::middleware(EnsureWebRole::class . ':owner')->prefix('dashboard/rental')->group(function () {
+    Route::get('/pesanan/{order}/pembayaran', [RentalPaymentAdminController::class, 'showOrderPayments'])->name('rental.admin.pesanan.pembayaran');
+    Route::get('/pembayaran', [RentalPaymentAdminController::class, 'index'])->name('rental.admin.pembayaran');
+    Route::post('/pembayaran/{payment}/verifikasi', [RentalPaymentAdminController::class, 'verifikasi'])->name('rental.admin.verifikasi');
+    Route::post('/pembayaran/{payment}/tolak', [RentalPaymentAdminController::class, 'tolak'])->name('rental.admin.tolak');
+});
+/* ===== AKHIR MODUL RENTAL ===== */

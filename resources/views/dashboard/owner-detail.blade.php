@@ -5,101 +5,507 @@
 
 @push('styles')
 <style>
-    .wrap {
-        max-width: 1000px;
-        margin: 30px auto;
-        padding: 0 18px;
-        color: #352633;
+
+:root {
+    --owner-maroon: #4a1215;
+    --owner-dark: #2c0a0c;
+    --owner-gold: #d4af37;
+    --owner-cream: #fcf9f2;
+    --owner-border: #eadfc8;
+    --owner-text: #302725;
+    --owner-muted: #817772;
+    --owner-green: #276738;
+    --owner-red: #a33b3b;
+}
+
+.owner-page,
+.wrap {
+    color: var(--owner-text);
+}
+
+.owner-page {
+    max-width: 1160px;
+    margin: 32px auto;
+    padding: 0 20px 42px;
+}
+
+.owner-page h1,
+.wrap h1 {
+    color: var(--owner-maroon);
+    font-weight: 800;
+    letter-spacing: -.5px;
+}
+
+.owner-page h2,
+.owner-page h3,
+.wrap h3 {
+    color: var(--owner-maroon);
+}
+
+.owner-page p,
+.wrap p {
+    line-height: 1.65;
+}
+
+.owner-page .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 26px;
+}
+
+.owner-page .page-header h1 {
+    margin: 0 0 7px;
+}
+
+.owner-page .page-header p {
+    color: var(--owner-muted);
+    margin: 0;
+}
+
+.owner-page .panel,
+.owner-page .box,
+.owner-page .report-card,
+.wrap .panel,
+.wrap .box {
+    background: #fff;
+    border: 1px solid var(--owner-border);
+    border-radius: 16px;
+    padding: 22px;
+    margin: 18px 0;
+    box-shadow: 0 7px 22px rgba(44, 10, 12, .055);
+}
+
+.owner-page .panel h3,
+.wrap .panel h3 {
+    margin: 0 0 18px;
+    padding-bottom: 13px;
+    border-bottom: 1px solid #f0e8df;
+}
+
+.owner-page label,
+.wrap label {
+    display: block;
+    color: #493b37;
+    font-size: 14px;
+    font-weight: 650;
+    margin: 14px 0 7px;
+}
+
+.owner-page input:not([type="checkbox"]):not([type="radio"]),
+.owner-page select,
+.owner-page textarea,
+.wrap input:not([type="checkbox"]):not([type="radio"]),
+.wrap select,
+.wrap textarea {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    border: 1px solid #ded3ca;
+    border-radius: 9px;
+    background: #fffdfa;
+    color: var(--owner-text);
+    font: inherit;
+    outline: none;
+}
+
+.owner-page input:focus,
+.owner-page select:focus,
+.owner-page textarea:focus,
+.wrap input:focus,
+.wrap select:focus,
+.wrap textarea:focus {
+    border-color: var(--owner-maroon);
+    box-shadow: 0 0 0 3px rgba(74, 18, 21, .10);
+}
+
+.owner-page textarea,
+.wrap textarea {
+    min-height: 95px;
+    resize: vertical;
+}
+
+.owner-page input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--owner-maroon);
+    vertical-align: middle;
+}
+
+.owner-page button,
+.owner-page .btn,
+.owner-page a.btn,
+.wrap button,
+.wrap .btn,
+.wrap a.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid var(--owner-maroon);
+    border-radius: 9px;
+    padding: 11px 17px;
+    background: var(--owner-maroon);
+    color: #fff !important;
+    font-weight: 700;
+    text-decoration: none !important;
+    cursor: pointer;
+    transition: .18s ease;
+}
+
+.owner-page button:hover,
+.owner-page .btn:hover,
+.owner-page a.btn:hover,
+.wrap button:hover,
+.wrap .btn:hover,
+.wrap a.btn:hover {
+    background: var(--owner-dark);
+    border-color: var(--owner-dark);
+    transform: translateY(-1px);
+}
+
+.owner-page .btn.red,
+.owner-page button.red,
+.wrap .btn.red {
+    background: var(--owner-red);
+    border-color: var(--owner-red);
+}
+
+.owner-page .btn-outline,
+.owner-page a.btn-outline {
+    background: #fff !important;
+    color: var(--owner-maroon) !important;
+}
+
+.owner-page a:not(.btn):not(.btn-outline),
+.wrap a:not(.btn):not(.btn-outline) {
+    color: var(--owner-maroon);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.owner-page a:not(.btn):not(.btn-outline):hover,
+.wrap a:not(.btn):not(.btn-outline):hover {
+    text-decoration: underline;
+}
+
+.owner-page .muted,
+.wrap .muted {
+    color: var(--owner-muted);
+    font-size: 13px;
+}
+
+.owner-page .alert,
+.owner-page .status-message,
+.wrap .flash,
+.wrap .status-message {
+    border-radius: 10px;
+    padding: 13px 16px;
+    margin: 16px 0;
+}
+
+.owner-page .alert-danger {
+    color: #842b2b;
+    background: #fff0ef;
+    border: 1px solid #f1cfcb;
+}
+
+.owner-page .status-message,
+.wrap .flash,
+.wrap .status-message {
+    color: var(--owner-green);
+    background: #edf8ef;
+    border: 1px solid #d5ead9;
+}
+
+.owner-page table,
+.wrap table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.owner-page th,
+.owner-page td,
+.wrap th,
+.wrap td {
+    padding: 13px 12px;
+    text-align: left;
+    border-bottom: 1px solid #eee8e2;
+    vertical-align: middle;
+}
+
+.owner-page th,
+.wrap th {
+    background: #f8f1ed;
+    color: var(--owner-maroon);
+    font-size: 13px;
+    font-weight: 750;
+}
+
+.owner-page td,
+.wrap td {
+    font-size: 14px;
+}
+
+.owner-page .actions,
+.wrap .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.owner-page .row,
+.wrap .row {
+    padding: 13px 0;
+    border-bottom: 1px solid #f0eae5;
+    line-height: 1.7;
+}
+
+.owner-page .history {
+    padding: 14px 16px;
+    margin: 10px 0;
+    background: #faf6f1;
+    border: 1px solid #eee4d9;
+    border-radius: 10px;
+}
+
+.owner-page .return-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px 0;
+}
+
+.owner-page .return-row label {
+    margin-top: 4px;
+}
+
+.owner-page .empty {
+    text-align: center;
+    padding: 30px 15px;
+    color: var(--owner-muted);
+}
+
+.owner-page .status-pill {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 30px;
+    background: #f5eee9;
+    color: var(--owner-maroon);
+    font-size: 12px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.owner-page .report-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 17px;
+    margin: 24px 0;
+}
+
+.owner-page .report-card {
+    margin: 0;
+    min-width: 0;
+    border-top: 4px solid var(--owner-maroon);
+}
+
+.owner-page .report-card h3 {
+    color: var(--owner-muted);
+    font-size: 14px;
+    font-weight: 650;
+    margin: 0 0 12px;
+}
+
+.owner-page .report-card h2 {
+    color: var(--owner-maroon);
+    font-size: clamp(21px, 3vw, 29px);
+    overflow-wrap: anywhere;
+    margin: 0;
+}
+
+.owner-page .section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 30px 0 12px;
+}
+
+.owner-page .section-heading h2 {
+    margin: 0;
+    font-size: 20px;
+}
+
+.owner-page .table-wrap {
+    overflow-x: auto;
+}
+
+@media (max-width: 700px) {
+    .owner-page {
+        margin-top: 20px;
+        padding-left: 13px;
+        padding-right: 13px;
     }
 
-    .wrap h1 {
-        color: #682b4b;
+    .owner-page .panel,
+    .owner-page .box,
+    .owner-page .report-card,
+    .wrap .panel,
+    .wrap .box {
+        padding: 16px;
     }
 
-    .panel {
-        background: white;
-        border: 1px solid #eadfc8;
-        border-radius: 12px;
-        padding: 18px;
-        margin: 15px 0;
+    .owner-page .report-grid {
+        grid-template-columns: 1fr;
     }
 
-    .row {
-        padding: 10px 0;
-        border-bottom: 1px solid #eee;
+    .owner-page .return-row {
+        grid-template-columns: 1fr;
     }
 
-    .muted {
-        color: #777;
-        font-size: 13px;
+    .owner-page table {
+        min-width: 720px;
     }
+}
 
-    .btn {
-        border: 0;
-        border-radius: 7px;
-        padding: 9px 13px;
-        background: #762c50;
-        color: white;
-        cursor: pointer;
-        text-decoration: none;
-        display: inline-block;
+.wrap.owner-page {
+    max-width: 1080px;
+}
+.wrap.owner-page > p:first-child {
+    margin-bottom: 20px;
+}
+.wrap.owner-page > p:first-child a {
+    display: inline-flex;
+    padding: 10px 15px;
+    border: 1px solid var(--owner-maroon);
+    border-radius: 9px;
+    color: var(--owner-maroon);
+    background: white;
+}
+.wrap.owner-page h1 {
+    margin: 8px 0 20px;
+}
+.wrap.owner-page .panel {
+    padding: 23px;
+}
+.wrap.owner-page .panel h3 {
+    font-size: 19px;
+}
+.wrap.owner-page .row h4 {
+    color: var(--owner-maroon);
+}
+.wrap.owner-page .actions form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.wrap.owner-page .actions form input {
+    width: auto;
+    min-width: 170px;
+}
+.wrap.owner-page hr {
+    border: 0;
+    border-top: 1px solid #eee5dd;
+    margin: 22px 0;
+}
+.wrap.owner-page .return-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.wrap.owner-page .return-row input {
+    width: 100%;
+}
+.wrap.owner-page .flash {
+    color: var(--owner-green);
+    background: #edf8ef;
+    border: 1px solid #d5ead9;
+}
+@media (max-width: 650px) {
+    .wrap.owner-page {
+        padding-left: 13px;
+        padding-right: 13px;
     }
+    .wrap.owner-page .panel {
+        padding: 16px;
+    }
+    .wrap.owner-page .return-row {
+        grid-template-columns: 1fr;
+    }
+}
 
-    .btn.red {
-        background: #a33b3b;
-    }
 
-    input, select, textarea {
-        padding: 9px;
-        border: 1px solid #ccc;
-        border-radius: 7px;
-        max-width: 100%;
-    }
 
-    .flash {
-        padding: 12px;
-        background: #e9f5eb;
-        border-radius: 8px;
-    }
+.wrap.owner-page .addon-list {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid #eadfc8;
+    border-radius: 12px;
+    background: #fcf9f2;
+}
 
-    .actions {
-        display: flex;
-        gap: 9px;
-        flex-wrap: wrap;
-        margin-top: 10px;
-    }
+.wrap.owner-page .addon-list h4 {
+    margin: 0 0 10px;
+    color: #4a1215;
+}
 
-    .return-row {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 10px;
-        padding: 12px 0;
-        border-bottom: 1px solid #eee;
-    }
+.wrap.owner-page .addon-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid #eadfc8;
+}
 
-    .return-row label {
-        display: block;
-        font-size: 13px;
-        margin-bottom: 5px;
-    }
+.wrap.owner-page .addon-item:last-child {
+    border-bottom: 0;
+}
 
-    .return-row input,
-    .return-row select {
-        width: 100%;
-        box-sizing: border-box;
-    }
+.wrap.owner-page .addon-item strong {
+    color: #4a1215;
+    white-space: nowrap;
+}
 
-    .history {
-        background: #faf8f9;
-        border-radius: 8px;
-        padding: 12px;
-        margin: 10px 0;
+.wrap.owner-page > p:first-child a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 16px;
+    border: 1px solid #4a1215;
+    border-radius: 9px;
+    color: #4a1215;
+    background: #fff;
+    text-decoration: none;
+    font-weight: 700;
+}
+
+.wrap.owner-page > p:first-child a:hover {
+    color: #fff;
+    background: #4a1215;
+}
+
+@media (max-width: 600px) {
+    .wrap.owner-page .addon-item {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 4px;
     }
+}
+
 </style>
+
 @endpush
 
 @section('content')
-<main class="wrap">
+<main class="wrap owner-page">
 
     <p>
         <a href="{{ route('owner.pesanan.index') }}">
@@ -149,6 +555,20 @@
         @else
             <div class="row">
                 Jenis pesanan: <b>Rental Mandiri</b>
+            </div>
+        @endif
+
+        @if($order->addons->isNotEmpty())
+            <div class="addon-list">
+                <h4>Add-on Tambahan</h4>
+                @foreach($order->addons as $addon)
+                    <div class="addon-item">
+                        <span>{{ $addon->name }}</span>
+                        <strong>
+                            Rp {{ number_format((float) $addon->pivot->price_at_order, 0, ',', '.') }}
+                        </strong>
+                    </div>
+                @endforeach
             </div>
         @endif
 
@@ -258,11 +678,7 @@
                         < (int) $rental->quantity;
                  })
             )
-            @elseif($order->status === 'completed')
 
-                @php
-                    $rentalIndex = 0;
-                @endphp
 
                 <hr>
 

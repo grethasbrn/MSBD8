@@ -37,7 +37,15 @@ class AuthController extends Controller
 
     public function formLogin()
     {
-        return Auth::check() ? redirect()->route('beranda') : view('auth.login');
+        if (Auth::check()) {
+            $user = Auth::user();
+
+            return $user->role === 'customer'
+                ? redirect()->route('beranda')
+                : redirect()->route('dashboard.' . $user->role);
+        }
+
+        return view('auth.login');
     }
 
     public function formDaftar()
@@ -47,7 +55,7 @@ class AuthController extends Controller
 
     public function formLoginPekerja()
     {
-        return Auth::check() ? redirect()->route('beranda') : view('auth.login-pekerja');
+        return redirect()->route('login');
     }
 
     /* ------------------------------------------------------------ proses */
@@ -62,34 +70,19 @@ class AuthController extends Controller
 
         $user = $this->coba($request, $data['login'], $data['password']);
 
-        if ($user->role !== 'customer') {
-            $this->tolak('Akun ini milik tim sanggar. Silakan masuk lewat halaman Login Pekerja.');
-        }
-
         $this->masuk($request, $user);
-        return redirect()->intended(route('beranda'));
-    }
-
-    /** Login PEKERJA: peran yang dipilih harus sama dengan peran asli akun di database. */
-    public function loginPekerja(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'role'     => 'required|in:' . implode(',', self::PERAN_PEKERJA),
-            'login'    => 'required|string|max:190',
-            'password' => 'required|string|max:100',
-        ], self::PESAN, self::NAMA);
-
-        $user = $this->coba($request, $data['login'], $data['password']);
 
         if ($user->role === 'customer') {
-            $this->tolak('Ini akun pelanggan. Silakan masuk lewat halaman Login pelanggan.');
-        }
-        if ($user->role !== $data['role']) {
-            $this->tolak('Akun ini terdaftar sebagai ' . strtoupper($user->role) . ', bukan ' . strtoupper($data['role']) . '. Pilih peran yang sesuai.');
+            return redirect()->intended(route('beranda'));
         }
 
-        $this->masuk($request, $user);
-        return redirect()->intended(route('dashboard.' . $user->role));
+        return redirect()->route('dashboard.' . $user->role);
+    }
+
+    /** Login PEKERJA: dashboard ditentukan otomatis dari role akun. */
+    public function loginPekerja(Request $request): RedirectResponse
+    {
+        return $this->login($request);
     }
 
     /** Pendaftaran pelanggan baru. */

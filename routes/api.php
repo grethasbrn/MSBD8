@@ -110,3 +110,26 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('orders/{order}/return', [LogisticsController::class, 'returnItems']);
     });
 });
+
+/* ===== MODUL RENTAL API — ditambahkan otomatis oleh installer (jangan edit blok ini) ===== */
+use App\Http\Controllers\Api\RentalController as RentalApiController;
+use App\Http\Middleware\EnsureRole;
+
+Route::middleware('auth:sanctum')->prefix('rental')->group(function () {
+    Route::get('/items', [RentalApiController::class, 'items'])->name('api.rental.items');
+    Route::get('/kuota', [RentalApiController::class, 'quota'])->name('api.rental.quota');
+    Route::post('/kutipan', [RentalApiController::class, 'quote'])->name('api.rental.quote');
+
+    Route::get('/pesanan', [RentalApiController::class, 'index'])->name('api.rental.index');
+    Route::post('/pesanan', [RentalApiController::class, 'store'])->name('api.rental.store');
+    Route::get('/pesanan/{code}', [RentalApiController::class, 'show'])->name('api.rental.show');
+    Route::post('/pesanan/{code}/pembayaran', [RentalApiController::class, 'uploadPayment'])->name('api.rental.payments');
+    Route::post('/pesanan/{code}/pengembalian', [RentalApiController::class, 'recordReturns'])->name('api.rental.returns');
+    Route::post('/pesanan/{code}/batalkan', [RentalApiController::class, 'cancel'])->name('api.rental.cancel');
+
+    Route::middleware(EnsureRole::class . ':owner')->group(function () {
+        Route::post('/pembayaran/{paymentId}/verifikasi', [RentalApiController::class, 'verifyPayment'])->name('api.rental.verify');
+        Route::post('/pembayaran/{paymentId}/tolak', [RentalApiController::class, 'rejectPayment'])->name('api.rental.reject');
+    });
+});
+/* ===== AKHIR MODUL RENTAL API ===== */

@@ -32,18 +32,32 @@
                 action="{{ route(auth()->user()->role . '.logistik.borrow', $order->id) }}">
                 @csrf
 
-                @forelse($items->where('status', 'tersedia') as $item)
-                    <label class="item">
+                @forelse($items as $item)
+                    <label class="item {{ !$item->can_borrow ? 'item-unavailable' : '' }}">
                         <input type="checkbox" name="item_ids[]"
-                            value="{{ $item->id }}">
+                            value="{{ $item->id }}"
+                            @disabled(!$item->can_borrow)>
+
                         {{ $item->name }} ({{ $item->code }})
+
+                        @if(!$item->can_borrow)
+                            <span class="item-status">
+                                Tidak tersedia
+                            </span>
+                        @else
+                            <span class="item-status item-status-available">
+                                Tersedia
+                            </span>
+                        @endif
                     </label>
                 @empty
-                    <p>Tidak ada perlengkapan yang tersedia.</p>
+                    <p>Belum ada data perlengkapan.</p>
                 @endforelse
 
-                @if($items->where('status', 'tersedia')->isNotEmpty())
+                @if($items->contains(fn ($item) => $item->can_borrow))
                     <button type="submit">Catat Barang Keluar</button>
+                @else
+                    <p class="info">Tidak ada perlengkapan yang dapat dipinjam saat ini.</p>
                 @endif
             </form>
         @else
@@ -121,6 +135,28 @@
         display: block;
         padding: 12px 0;
         border-bottom: 1px solid #eee;
+    }
+
+    .item-unavailable {
+        color: #999;
+        background: #f5f5f5;
+        opacity: .65;
+        cursor: not-allowed;
+    }
+
+    .item-unavailable input {
+        cursor: not-allowed;
+    }
+
+    .item-status {
+        display: inline-block;
+        margin-left: 8px;
+        font-size: 12px;
+        color: #a52a2a;
+    }
+
+    .item-status-available {
+        color: #286b43;
     }
 
     .info {

@@ -110,8 +110,13 @@ class DashboardController extends Controller
 
     public function ownerPesanan()
     {
-        $pesanan = Order::with(['customer:id,name', 'package:id,name', 'payments'])
-            ->orderByDesc('id')->paginate(15);
+        $pesanan = Order::with([
+            'customer:id,name,phone',
+            'package:id,name',
+            'addons',
+            'payments' => fn ($q) => $q->orderByDesc('id'),
+        ])->orderByDesc('id')->paginate(15);
+
         return view('dashboard.owner-pesanan', compact('pesanan'));
     }
 
@@ -158,6 +163,19 @@ public function ownerDetail(Order $order)
         $d = $request->validate(['reason' => 'required|string|max:500']);
         $this->terjemahkan(fn () => $this->orders->rejectDp($order, $request->user(), $d['reason']));
         return back()->with('status', 'Bukti DP ditolak.');
+    }
+
+    public function tolakPesanan(Request $request, Order $order)
+    {
+        $d = $request->validate([
+            'reason' => 'required|string|min:5|max:500',
+        ]);
+
+        $this->terjemahkan(fn () =>
+            $this->orders->cancel($order, $request->user(), $d['reason'])
+        );
+
+        return back()->with('status', 'Pesanan berhasil dibatalkan.');
     }
 
     public function verifikasiPelunasan(Request $request, Payment $payment)
