@@ -20,11 +20,43 @@ class LaporanController extends Controller
 
         $saldoBersih = $totalPemasukan - $totalHonorarium;
 
+        $pemasukanPerJenis = Payment::where('status', 'verified')
+            ->selectRaw('type, SUM(amount) as total, COUNT(*) as jumlah')
+            ->groupBy('type')
+            ->orderBy('type')
+            ->get();
+
+        $statusPembayaran = Payment::selectRaw('status, COUNT(*) as jumlah')
+            ->groupBy('status')
+            ->orderBy('status')
+            ->get();
+
+        $pembayaranTerbaru = Payment::with([
+            'order.customer',
+            'order.package',
+        ])
+            ->orderByDesc('created_at')
+            ->limit(20)
+            ->get();
+
+        $honorariumTerbaru = Honorarium::with([
+            'assignment.user',
+            'assignment.order.customer',
+            'assignment.order.package',
+        ])
+            ->orderByDesc('paid_at')
+            ->limit(20)
+            ->get();
+
         return view('dashboard.laporan', compact(
             'totalPesanan',
             'totalPemasukan',
             'totalHonorarium',
-            'saldoBersih'
+            'saldoBersih',
+            'pemasukanPerJenis',
+            'statusPembayaran',
+            'pembayaranTerbaru',
+            'honorariumTerbaru'
         ));
     }
 }

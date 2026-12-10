@@ -53,6 +53,31 @@ class LogistikController extends Controller
 
         $items = InventoryItem::orderBy('name')->get();
 
+        $tanggalHariIni = Carbon::now('Asia/Jakarta')->toDateString();
+
+        $activeLoanItemIds = ItemLoan::whereNull('returned_at')
+            ->pluck('item_id')
+            ->all();
+
+        $reservedRentalItemIds = DB::table('order_rentals as r')
+            ->join('orders as o', 'o.id', '=', 'r.order_id')
+            ->whereIn('o.status', ['pending_verification', 'approved'])
+            ->whereDate('r.end_date', '>=', $tanggalHariIni)
+            ->distinct()
+            ->pluck('r.item_id')
+            ->all();
+
+        $items->each(function ($item) use (
+            $activeLoanItemIds,
+            $reservedRentalItemIds
+        ) {
+            $item->can_borrow =
+                $item->status === 'tersedia'
+                && (int) $item->stock_quantity > 0
+                && !in_array($item->id, $activeLoanItemIds)
+                && !in_array($item->id, $reservedRentalItemIds);
+        });
+
         return view(
             'dashboard.logistik-detail',
             compact('order', 'loans', 'items')
@@ -135,6 +160,12 @@ class LogistikController extends Controller
                         );
                     }
 
+                    if ((int) $item->stock_quantity <= 0) {
+                        throw new DomainException(
+                            "Stok barang {$item->name} habis dan tidak dapat dipinjam."
+                        );
+                    }
+
                     $sedangDipinjam = ItemLoan::where('item_id', $item->id)
                         ->whereNull('returned_at')
                         ->exists();
@@ -142,6 +173,23 @@ class LogistikController extends Controller
                     if ($sedangDipinjam) {
                         throw new DomainException(
                             "Barang {$item->name} masih memiliki peminjaman aktif."
+                        );
+                    }
+
+                    $adaRentalAktif = DB::table('order_rentals as r')
+                        ->join('orders as o', 'o.id', '=', 'r.order_id')
+                        ->where('r.item_id', $item->id)
+                        ->whereIn('o.status', ['pending_verification', 'approved'])
+                        ->whereDate(
+                            'r.end_date',
+                            '>=',
+                            Carbon::now('Asia/Jakarta')->toDateString()
+                        )
+                        ->exists();
+
+                    if ($adaRentalAktif) {
+                        throw new DomainException(
+                            "Barang {$item->name} sudah dipesan untuk rental dan tidak dapat dipinjam."
                         );
                     }
                 }

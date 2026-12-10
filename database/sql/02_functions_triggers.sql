@@ -502,22 +502,46 @@ END $$;
 CREATE TRIGGER trg_loans_sync AFTER INSERT OR UPDATE ON item_loans
 FOR EACH ROW EXECUTE FUNCTION trg_loans_sync();
 
--- Pengecekan SEBELUM barang keluar: pesanan harus Approved dan barang harus Tersedia
-CREATE FUNCTION trg_loans_before_insert() RETURNS trigger
+-- Pengecekan SEBELUM barang keluar:
+-- pesanan harus Approved, stok tersedia, dan tidak ada rental aktif.
+CREATE OR REPLACE FUNCTION trg_loans_before_insert() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
   v_status item_status;
   v_name   text;
+  v_stock  integer;
   v_order  order_status;
 BEGIN
   SELECT status INTO v_order FROM orders WHERE id = NEW.order_id;
   IF v_order <> 'approved' THEN
     RAISE EXCEPTION 'Barang hanya bisa dipinjam untuk pesanan berstatus Approved';
   END IF;
-  SELECT status, name INTO v_status, v_name FROM inventory_items WHERE id = NEW.item_id FOR UPDATE;
+
+  SELECT status, name, stock_quantity
+    INTO v_status, v_name, v_stock
+    FROM inventory_items
+   WHERE id = NEW.item_id
+   FOR UPDATE;
+
   IF v_status <> 'tersedia' THEN
     RAISE EXCEPTION 'Barang "%" tidak tersedia (status: %)', v_name, v_status;
   END IF;
+
+  IF COALESCE(v_stock, 0) <= 0 THEN
+    RAISE EXCEPTION 'Stok barang "%" habis dan tidak dapat dipinjam', v_name;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM order_rentals r
+    JOIN orders o ON o.id = r.order_id
+    WHERE r.item_id = NEW.item_id
+      AND o.status IN ('pending_verification', 'approved')
+      AND r.end_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date
+  ) THEN
+    RAISE EXCEPTION 'Barang "%" sudah dipesan untuk rental dan tidak dapat dipinjam', v_name;
+  END IF;
+
   RETURN NEW;
 END $$;
 

@@ -6,344 +6,386 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
 use App\Support\Tx;
+use Carbon\Carbon;
 use DomainException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Throwable;
 
+/**
+ * Seluruh logika pemesanan dan pembayaran RENTAL (Sanggar Tri Arga).
+ *
+ * Prinsip yang dipakai:
+ *  - Validasi ganda: PHP untuk pesan yang ramah, trigger PostgreSQL untuk
+ *    integritas (stok, kuota, nominal). Trigger adalah sumber kebenaran.
+ *  - Harga ditetapkan ulang oleh database (fn/trg_rentals_guard), input klien
+ *    untuk harga/subtotal diabaikan sehingga tidak bisa dimanipulasi.
+ *  - Kuota rental (rental_quota + max_rental_units_per_day) terpisah penuh
+ *    dari kuota acara (daily_quota + max_events_per_day).
+ */
 class RentalOrderService
 {
+    /* --------------------------------------------------------- Katalog */
+
+    /** Daftar barang yang dapat disewa + sedia untuk rentang tanggal tertentu. */
+    public function katalog(string $mulai, string $selesai): array
+    {
+        $barang = DB::table('inventory_items as i')
+            ->select(
+                'i.id', 'i.code', 'i.name', 'i.category', 'i.description',
+                'i.image_url', 'i.rental_price', 'i.stock_quantity',
+            )
+            ->selectRaw('fn_rental_item_available(i.id, ?::date, ?::date) as tersedia', [$mulai, $selesai])
+            ->whereNotIn('i.status', ['rusak', 'hilang'])
+            ->orderBy('i.category')
+            ->orderBy('i.name')
+            ->get()
+            ->toArray();
+
+        return array_map(fn ($b) => (array) $b, $barang);
+    }
+
+    /** Kalender kuota rental (per hari) untuk rentang tanggal. */
+    public function kalenderKuota(string $dari, string $sampai): array
+    {
+        return array_map(
+            fn ($r) => (array) $r,
+            DB::select('select * from fn_rental_kalender(?::date, ?::date)', [$dari, $sampai]),
+        );
+    }
+
+    /* ---------------------------------------------------------- Kutipan */
+
     /**
-     * Membuat pesanan rental mandiri.
-     * Harga dihitung per hari x jumlah barang.
+     * Kutipan harga rental: item, hari, subtotal per barang, total, dan
+     * minimal DP. Melempar DomainException bila ada barang tidak tersedia.
      */
-    public function create(
-        User $customer,
-        array $data,
-        UploadedFile $proof
-    ): Order {
-        $startDate = $data['rental_start_date'] ?? null;
-        $endDate = $data['rental_end_date'] ?? null;
+    public function quote(array $items, string $mulai, string $selesai): array
+    {
+        $payload = json_encode(array_values(array_map(
+            fn ($item) => [
+                'item_id'  => (int) ($item['item_id'] ?? 0),
+                'quantity' => max(1, (int) ($item['quantity'] ?? 1)),
+            ],
+            $items,
+        )));
 
-        // Validasi format tanggal YYYY-MM-DD.
-        foreach ([$startDate, $endDate] as $date) {
+        $hasil = DB::selectOne(
+            'select fn_rental_quote(?::jsonb, ?::date, ?::date) as q',
+            [$payload, $mulai, $selesai],
+        );
+
+        $quote = json_decode($hasil->q, true);
+
+        if (($quote['is_available'] ?? false) !== true) {
+            $gagal = collect($quote['items'] ?? [])->firstWhere('ok', false);
+            throw new DomainException(
+                $gagal['message'] ?? 'Barang rental tidak tersedia untuk tanggal yang dipilih.'
+            );
+        }
+
+        return $quote;
+    }
+
+    /* --------------------------------------------------------- Pemesanan */
+
+    /**
+     * Buat pesanan rental murni (tanpa paket acara) beserta barang-barangnya.
+     * Status awal pending_verification; total tagihan rental diisi trigger.
+     */
+    public function create(User $customer, array $data): Order
+    {
+        return Tx::run($customer, function () use ($customer, $data) {
+            // Validasi ulang DI DALAM transaksi (harga & stok bisa berubah).
+            $quote = $this->quote($data['items'], $data['start_date'], $data['end_date']);
+
+            $order = Order::create([
+                'customer_id'    => $customer->id,
+                'package_id'     => null,               // rental murni tanpa paket
+                'event_date'     => $data['end_date'],  // acuan aturan status di database
+                'event_location' => $data['event_location'] ?? 'Penyewaan barang — Sanggar Tri Arga',
+                'notes'          => $data['notes'] ?? null,
+                'package_price'  => 0,
+                'addons_total'   => 0,
+                'total_amount'   => 0,
+                'min_dp_amount'  => 0,
+                'rentals_total'  => 0,                  // diisi ulang oleh trigger
+            ]);
+
+            foreach ($quote['items'] as $item) {
+                $order->rentals()->create([
+                    'item_id'            => $item['item_id'],
+                    'quantity'           => $item['quantity'],
+                    'item_name_snapshot' => $item['name'],
+                    'price_at_order'     => $item['unit_price'],
+                    'start_date'         => $data['start_date'],
+                    'end_date'           => $data['end_date'],
+                    'subtotal'           => $item['subtotal'],
+                ]);
+            }
+
+            $order->refresh();
+
+            (new RentalNotifier)->rentalBaru($order);
+
+            return $order;
+        }, 'Pesanan rental baru');
+    }
+
+    /* --------------------------------------------------------- Pembayaran */
+
+    public function minDp(Order $order): float
+    {
+        return (float) DB::selectOne('select fn_rental_min_dp(?) as v', [$order->id])->v;
+    }
+
+    public function rentalPaid(Order $order): float
+    {
+        return (float) DB::selectOne('select fn_rental_paid(?) as v', [$order->id])->v;
+    }
+
+    /** Sisa tagihan rental yang belum terverifikasi. */
+    public function remaining(Order $order): float
+    {
+        return round(max((float) $order->rentals_total - $this->rentalPaid($order), 0), 2);
+    }
+
+    public function pendingPayment(Order $order, string $type): ?Payment
+    {
+        return $order->payments()
+            ->where('type', $type)
+            ->where('status', 'pending')
+            ->first();
+    }
+
+    /** Unggah bukti DP rental (menunggu verifikasi Owner). */
+    public function uploadDpProof(
+        Order $order,
+        User $actor,
+        ?UploadedFile $proof,
+        string $method,
+        ?float $amount = null
+    ): Payment {
+        return $this->simpanPembayaran(
+            $order, $actor, $proof, $method, 'rental_dp',
+            $amount ?? $this->minDp($order),
+        );
+    }
+
+    /** Unggah bukti pelunasan rental (sisa tagihan). */
+    public function uploadPelunasan(
+        Order $order,
+        User $actor,
+        ?UploadedFile $proof,
+        string $method,
+        ?float $amount = null
+    ): Payment {
+        return $this->simpanPembayaran(
+            $order, $actor, $proof, $method, 'rental_pelunasan',
+            $amount ?? $this->remaining($order),
+        );
+    }
+
+    private function simpanPembayaran(
+        Order $order,
+        User $actor,
+        ?UploadedFile $proof,
+        string $method,
+        string $type,
+        float $amount
+    ): Payment {
+        return Tx::run($actor, function () use ($order, $actor, $proof, $method, $type, $amount) {
+            // Kunci pesanan agar pembayaran bersamaan tidak memakai sisa tagihan lama.
+            $order = Order::query()
+                ->whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($order->status === 'cancelled') {
+                throw new DomainException('Pesanan sudah dibatalkan, pembayaran tidak dapat dicatat.');
+            }
+
+            if ((float) $order->rentals_total <= 0) {
+                throw new DomainException('Pesanan ini tidak memiliki barang rental.');
+            }
+
+            if ($amount <= 0) {
+                throw new DomainException('Nominal pembayaran harus lebih dari Rp0.');
+            }
+
+            if ($proof === null && $method !== 'tunai') {
+                throw new DomainException('Bukti pembayaran wajib diunggah untuk metode selain tunai.');
+            }
+
+            if ($this->pendingPayment($order, 'rental_dp') || $this->pendingPayment($order, 'rental_pelunasan')) {
+                throw new DomainException('Masih ada pembayaran rental lain menunggu verifikasi untuk pesanan ini.');
+            }
+
+            $total = round((float) $order->rentals_total, 2);
+            $amount = round($amount, 2);
+
+            if ($type === 'rental_dp') {
+                if ($order->status !== 'pending_verification') {
+                    throw new DomainException('DP rental hanya bisa diunggah saat pesanan masih menunggu verifikasi.');
+                }
+
+                $minimum = round($this->minDp($order), 2);
+
+                if ($amount < $minimum) {
+                    throw new DomainException(
+                        'Nominal DP rental minimal Rp' . number_format($minimum, 0, ',', '.') . '.'
+                    );
+                }
+
+                if ($amount > $total) {
+                    throw new DomainException(
+                        'Nominal DP rental tidak boleh melebihi total tagihan Rp' .
+                        number_format($total, 0, ',', '.') . '.'
+                    );
+                }
+            } else {
+                if (!in_array($order->status, ['approved', 'completed'], true)) {
+                    throw new DomainException('Pelunasan rental hanya bisa dilakukan untuk pesanan yang sudah disetujui.');
+                }
+
+                $sisa = round($this->remaining($order), 2);
+
+                if ($sisa <= 0) {
+                    throw new DomainException('Tagihan rental sudah lunas.');
+                }
+
+                if ($amount < $sisa) {
+                    throw new DomainException(
+                        'Nominal pelunasan harus sebesar sisa tagihan Rp' .
+                        number_format($sisa, 0, ',', '.') . '.'
+                    );
+                }
+
+                if ($amount > $sisa) {
+                    throw new DomainException(
+                        'Nominal pelunasan tidak boleh melebihi sisa tagihan Rp' .
+                        number_format($sisa, 0, ',', '.') . '.'
+                    );
+                }
+            }
+
+            $payment = Payment::create([
+                'order_id'    => $order->id,
+                'type'        => $type,
+                'method'      => $method,
+                'amount'      => $amount,
+                'proof_path'  => $proof?->store('payments', 'public'),
+                'received_by' => $actor->id,
+            ]);
+
+            (new RentalNotifier)->pembayaranMenunggu($payment);
+
+            return $payment;
+        }, 'Unggah bukti ' . ($type === 'rental_dp' ? 'DP rental' : 'pelunasan rental'));
+    }
+
+    /** Owner memverifikasi pembayaran rental. */
+    public function verifyPayment(Payment $payment, User $owner): void
+    {
+        Tx::run($owner, function () use ($payment, $owner) {
+            // Kunci pesanan terlebih dahulu agar statusnya tidak berubah
+            // bersamaan dengan proses verifikasi pembayaran.
+            $order = Order::query()
+                ->whereKey($payment->order_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedPayment = Payment::query()
+                ->whereKey($payment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPayment->status !== 'pending') {
+                throw new DomainException('Pembayaran ini sudah diproses sebelumnya.');
+            }
+
+            $lockedPayment->update([
+                'status'      => 'verified',
+                'verified_by' => $owner->id,
+                'verified_at' => now(),
+            ]);
+
+            // DP rental untuk Rental Mandiri sekaligus menyetujui pesanan.
+            // Pesanan paket/campuran tetap mengikuti verifikasi DP acara.
             if (
-                !is_string($date) ||
-                !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)
+                $lockedPayment->type === 'rental_dp'
+                && $order->package_id === null
+                && $order->status === 'pending_verification'
             ) {
-                throw new DomainException(
-                    'Format tanggal rental tidak valid.'
-                );
+                $order->update(['status' => 'approved']);
+                $order->refresh();
             }
 
-            [$year, $month, $day] = array_map(
-                'intval',
-                explode('-', $date)
-            );
+            $lockedPayment->setRelation('order', $order);
 
-            if (!checkdate($month, $day, $year)) {
-                throw new DomainException(
-                    'Tanggal rental tidak valid.'
-                );
-            }
-        }
-
-        if ($endDate < $startDate) {
-            throw new DomainException(
-                'Tanggal selesai rental tidak boleh sebelum tanggal mulai.'
-            );
-        }
-
-        $start = new \DateTimeImmutable($startDate);
-        $end = new \DateTimeImmutable($endDate);
-
-        $days = $start->diff($end)->days + 1;
-
-        $rentals = $data['rentals'] ?? [];
-
-        if (!is_array($rentals) || empty($rentals)) {
-            throw new DomainException(
-                'Pilih minimal satu barang untuk disewa.'
-            );
-        }
-
-        // Gabungkan barang yang sama agar stok tidak dihitung terpisah.
-        $quantities = [];
-
-        foreach ($rentals as $rental) {
-            if (!is_array($rental)) {
-                throw new DomainException(
-                    'Data barang rental tidak valid.'
-                );
-            }
-
-            $itemId = filter_var(
-                $rental['inventory_item_id'] ?? null,
-                FILTER_VALIDATE_INT
-            );
-
-            $quantity = filter_var(
-                $rental['quantity'] ?? null,
-                FILTER_VALIDATE_INT
-            );
-
-            if ($itemId === false || $itemId < 1) {
-                throw new DomainException(
-                    'Barang rental tidak valid.'
-                );
-            }
-
-            if ($quantity === false || $quantity < 1) {
-                throw new DomainException(
-                    'Jumlah barang rental minimal 1.'
-                );
-            }
-
-            $quantities[$itemId] = (
-                $quantities[$itemId] ?? 0
-            ) + $quantity;
-        }
-
-        $path = $proof->store('proofs/dp', 'public');
-
-        try {
-            return Tx::run($customer, function () use (
-                $customer,
-                $data,
-                $quantities,
-                $startDate,
-                $endDate,
-                $days,
-                $path
-            ) {
-                $rentalRows = [];
-                $rentalsTotal = 0;
-
-                $itemIds = array_keys($quantities);
-
-                // Mengunci barang agar transaksi rental bersamaan
-                // tidak menggunakan stok yang sama.
-                $items = DB::table('inventory_items')
-                    ->whereIn('id', $itemIds)
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get()
-                    ->keyBy('id');
-
-                if ($items->count() !== count($itemIds)) {
-                    throw new DomainException(
-                        'Ada barang rental yang tidak ditemukan.'
-                    );
-                }
-
-                foreach ($quantities as $itemId => $quantity) {
-                    $item = $items->get($itemId);
-
-                    if ($item->status !== 'tersedia') {
-                        throw new DomainException(
-                            "Barang {$item->name} tidak tersedia untuk disewa."
-                        );
-                    }
-
-
-
-// Ambil seluruh rental aktif yang mulai sebelum atau pada akhir
-// periode rental yang sedang diminta.
-$bookings = DB::table('order_rentals as r')
-    ->join('orders as o', 'o.id', '=', 'r.order_id')
-    ->where('r.item_id', $itemId)
-    ->whereIn('o.status', [
-        'pending_verification',
-        'approved',
-    ])
-    ->where('r.start_date', '<=', $endDate)
-    ->select(
-        'r.id',
-        'r.start_date',
-        'r.quantity'
-    )
-    ->get();
-
-$bookingIds = $bookings->pluck('id')->all();
-
-// Ambil riwayat pengembalian berdasarkan tanggal.
-$returnRows = empty($bookingIds)
-    ? collect()
-    : DB::table('rental_returns')
-        ->whereIn('order_rental_id', $bookingIds)
-        ->select('order_rental_id')
-        ->selectRaw('returned_at::date AS return_date')
-        ->selectRaw('SUM(quantity) AS returned_quantity')
-        ->groupByRaw('order_rental_id, returned_at::date')
-        ->orderBy('return_date')
-        ->get()
-        ->groupBy('order_rental_id');
-
-// Hitung unit yang masih digunakan setiap hari.
-$events = [];
-
-foreach ($bookings as $booking) {
-    $bookingStart = (string) $booking->start_date;
-
-    $effectiveStart = max(
-        $startDate,
-        $bookingStart
-    );
-
-    $bookingReturns = $returnRows->get(
-        $booking->id,
-        collect()
-    );
-
-    // Pengembalian sebelum tanggal mulai sudah tidak
-    // dihitung sebagai barang yang sedang disewa.
-    $returnedBeforeStart = (int) $bookingReturns
-        ->filter(fn ($row) =>
-            (string) $row->return_date < $startDate
-        )
-        ->sum('returned_quantity');
-
-    $outstanding = max(
-        (int) $booking->quantity - $returnedBeforeStart,
-        0
-    );
-
-    if ($outstanding === 0) {
-        continue;
+            (new RentalNotifier)->pembayaranTerverifikasi($lockedPayment);
+        }, 'Verifikasi pembayaran rental');
     }
 
-    // Barang mulai dihitung sebagai stok terpakai
-    // sejak tanggal mulai rental.
-    $events[$effectiveStart] = (
-        $events[$effectiveStart] ?? 0
-    ) + $outstanding;
+    /** Owner menolak pembayaran rental. */
+    public function rejectPayment(Payment $payment, User $owner, string $reason): void
+    {
+        Tx::run($owner, function () use ($payment, $owner, $reason) {
+            $payment->refresh();
 
-    // Pengembalian membebaskan stok mulai hari berikutnya.
-    foreach ($bookingReturns as $returnRow) {
-        $returnDate = (string) $returnRow->return_date;
+            if ($payment->status !== 'pending') {
+                throw new DomainException('Pembayaran ini sudah diproses sebelumnya.');
+            }
 
-        if (
-            $returnDate < $startDate ||
-            $returnDate > $endDate
-        ) {
-            continue;
-        }
+            $payment->update([
+                'status'        => 'rejected',
+                'reject_reason' => $reason,
+            ]);
 
-        $releaseDate = (new \DateTimeImmutable($returnDate))
-            ->modify('+1 day')
-            ->format('Y-m-d');
-
-        $events[$releaseDate] = (
-            $events[$releaseDate] ?? 0
-        ) - (int) $returnRow->returned_quantity;
+            (new RentalNotifier)->pembayaranDitolak($payment, $reason);
+        }, 'Tolak pembayaran rental');
     }
-}
 
-// Cari jumlah stok terpakai terbanyak dalam periode tersebut.
-ksort($events);
+    /* -------------------------------------------------------- Pembatalan */
 
-$currentBooked = 0;
-$booked = 0;
+    /**
+     * Batalkan pesanan rental. Trigger database yang:
+     *  - melepas kuota rental setiap baris sewa,
+     *  - menolak seluruh pembayaran pending,
+     *  - mengubah DP yang telah diverifikasi menjadi kompensasi (non-refundable).
+     */
+    public function cancel(Order $order, User $actor, string $reason): Order
+    {
+        return Tx::run($actor, function () use ($order, $actor, $reason) {
+            $locked = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
-foreach ($events as $change) {
-    $currentBooked += $change;
-    $booked = max($booked, $currentBooked);
-}
-
-$available = (int) $item->stock_quantity - $booked;
-
-                    if ($quantity > $available) {
-                        throw new DomainException(
-                            "Stok {$item->name} tidak mencukupi. " .
-                            'Stok tersedia: ' .
-                            max($available, 0)
-                        );
-                    }
-
-                    $price = (float) $item->rental_price;
-                    $subtotal = $price * $quantity * $days;
-
-                    $rentalsTotal += $subtotal;
-
-                    $rentalRows[] = [
-                        'item_id' => $itemId,
-                        'item_name_snapshot' => $item->name,
-                        'price_at_order' => $price,
-                        'start_date' => $startDate,
-                        'end_date' => $endDate,
-                        'quantity' => $quantity,
-                        'subtotal' => $subtotal,
-                        'order_id' => null,
-                    ];
-                }
-
-                if ($rentalsTotal <= 0) {
-                    throw new DomainException(
-                        'Total rental harus lebih dari Rp0.'
-                    );
-                }
-
-                $dpPercent = (float) \App\Models\AppSetting::read(
-                    'dp_percent',
-                    '30'
+            if (in_array($locked->status, ['cancelled', 'completed'], true)) {
+                throw new DomainException(
+                    $locked->status === 'cancelled'
+                        ? 'Pesanan sudah dibatalkan sebelumnya.'
+                        : 'Pesanan yang sudah selesai tidak dapat dibatalkan.'
                 );
+            }
 
-                if ($dpPercent <= 0 || $dpPercent > 100) {
+            if ($actor->id === $locked->customer_id && $actor->role !== 'owner') {
+                if ($locked->status !== 'pending_verification') {
                     throw new DomainException(
-                        'Pengaturan persentase DP tidak valid.'
+                        'Pelanggan hanya dapat membatalkan pesanan yang masih menunggu verifikasi.'
                     );
                 }
+            }
 
-                $minDp = ceil($rentalsTotal * $dpPercent / 100);
+            $locked->update([
+                'status'        => 'cancelled',
+                'cancel_reason' => $reason,
+            ]);
 
-                $dpAmount = (float) (
-                    $data['dp_amount'] ?? $minDp
-                );
+            // Trigger database mengisi kompensasi & menolak pembayaran pending;
+            // segarkan model agar nilai hasil trigger ikut terbaca.
+            $locked->refresh();
 
-                if ($dpAmount < $minDp || $dpAmount > $rentalsTotal) {
-                    throw new DomainException(
-                        'Nominal DP tidak sesuai. Minimal DP: Rp' .
-                        number_format($minDp, 0, ',', '.')
-                    );
-                }
+            (new RentalNotifier)->rentalDibatalkan($locked);
 
-                // Pesanan rental tidak memiliki paket atau tanggal acara.
-                $order = Order::create([
-                    'customer_id' => $customer->id,
-                    'package_id' => null,
-                    'event_date' => null,
-                    'event_time' => null,
-                    'event_location' => null,
-                    'notes' => $data['notes'] ?? null,
-                    'package_price' => 0,
-                    'addons_total' => 0,
-                    'rentals_total' => $rentalsTotal,
-                    'total_amount' => $rentalsTotal,
-                    'min_dp_amount' => $minDp,
-                ]);
-
-                foreach ($rentalRows as &$row) {
-                    $row['order_id'] = $order->id;
-                }
-                unset($row);
-
-                DB::table('order_rentals')->insert($rentalRows);
-
-                Payment::create([
-                    'order_id' => $order->id,
-                    'type' => 'dp',
-                    'method' => $data['payment_method'],
-                    'amount' => $dpAmount,
-                    'proof_path' => $path,
-                ]);
-
-                return $order->refresh();
-            }, 'Pelanggan membuat pesanan rental');
-
-        } catch (Throwable $e) {
-            Storage::disk('public')->delete($path);
-            throw $e;
-        }
+            return $locked;
+        }, 'Pembatalan pesanan rental: ' . $reason);
     }
 }

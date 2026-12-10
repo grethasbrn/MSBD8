@@ -813,6 +813,7 @@ if ($order->lunas_at !== null) {
             $order->update([
                 'status'        => 'cancelled',
                 'cancel_reason' => $reason,
+                'cancelled_at'  => now(),
             ]);
 
             $order->refresh();
