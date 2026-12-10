@@ -584,25 +584,25 @@
                     </p>
                 @endif
 
-                <form
-                    method="POST"
-                    action="{{ route('rental.pembayaran', ['code' => $order->code]) }}"
-                    enctype="multipart/form-data"
-                >
+                <form method="POST" action="{{ route('rental.pembayaran', ['code' => $order->code]) }}" enctype="multipart/form-data">
                     @csrf
+                    <input type="hidden" name="type" value="{{ $bisaDp ? 'rental_dp' : 'rental_pelunasan' }}">
 
-                    @if ($bisaDp)
-                        <input type="hidden" name="type" value="rental_dp">
-                    @else
-                        <input type="hidden" name="type" value="rental_pelunasan">
-                    @endif
+                    {{-- Tujuan pembayaran: GANTI dengan data asli --}}
+                    <div class="rental-alert rental-success">
+                        <div id="infoBank">
+                            Transfer ke <strong>BCA 1234567890</strong><br>a.n. Sanggar Seni
+                        </div>
+                        <div id="infoWallet" hidden>
+                            Kirim ke DANA <strong>ISI_NOMOR_DI_SINI</strong><br>a.n. ISI_NAMA
+                        </div>
+                    </div>
 
                     <div class="rental-form-grid">
                         <div class="rental-field">
                             <label for="payment_method">Metode Pembayaran</label>
                             <select id="payment_method" name="payment_method" required>
                                 <option value="transfer">Transfer Bank</option>
-                                <option value="qris">QRIS</option>
                                 <option value="ewallet">E-Wallet</option>
                             </select>
                         </div>
@@ -610,43 +610,24 @@
                         <div class="rental-field">
                             <label for="amount">Nominal Pembayaran</label>
                             @if ($bisaDp)
-                                <input
-                                    type="number"
-                                    id="amount"
-                                    name="amount"
+                                <input type="number" id="amount" name="amount"
                                     min="{{ (int) ceil($minDp) }}"
                                     max="{{ (int) floor((float) $order->rentals_total) }}"
-                                    step="500"
-                                    placeholder="Kosongkan untuk nominal DP otomatis"
-                                >
-                                <p class="rental-hint">
-                                    Minimal Rp {{ number_format($minDp, 0, ',', '.') }}.
-                                </p>
+                                    step="500" placeholder="Kosongkan untuk nominal DP otomatis">
+                                <p class="rental-hint">Minimal Rp {{ number_format($minDp, 0, ',', '.') }}.</p>
                             @else
-                                <input
-                                    type="number"
-                                    id="amount"
-                                    name="amount"
+                                <input type="number" id="amount" name="amount"
                                     value="{{ (int) round($sisa) }}"
                                     min="{{ (int) round($sisa) }}"
                                     max="{{ (int) round($sisa) }}"
-                                    readonly
-                                >
+                                    readonly>
                             @endif
                         </div>
 
                         <div class="rental-field">
                             <label for="proof">Bukti Pembayaran</label>
-                            <input
-                                type="file"
-                                id="proof"
-                                name="proof"
-                                accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf"
-                                required
-                            >
-                            <p class="rental-hint">
-                                JPG, PNG, WEBP, HEIC, atau PDF. Maksimal 10 MB.
-                            </p>
+                            <input type="file" id="proof" name="proof" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf" required>
+                            <p class="rental-hint">JPG, PNG, WEBP, HEIC, atau PDF. Maksimal 10 MB.</p>
                         </div>
                     </div>
 
@@ -657,6 +638,19 @@
                     </div>
                 </form>
             </section>
+
+            <script>
+                (() => {
+                    const metode = document.getElementById('payment_method');
+                    const aturTujuan = () => {
+                        const wallet = metode.value === 'ewallet';
+                        document.getElementById('infoBank').hidden = wallet;
+                        document.getElementById('infoWallet').hidden = !wallet;
+                    };
+                    metode.addEventListener('change', aturTujuan);
+                    aturTujuan();
+                })();
+            </script>
         @endif
 
         {{-- Pembatalan --}}
