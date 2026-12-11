@@ -1,4 +1,3 @@
-
 @extends('layouts.app')
 
 @section('title', 'Rental Barang - Sanggar Tri Arga')
@@ -721,17 +720,92 @@
                 </p>
             </div>
 
+            {{--
+                PEMETAAN GAMBAR (file ada di public/images)
+                - Kunci = bagian dari nama barang (huruf kecil, tanpa spasi).
+                - Yang cocok pertama dipakai, jadi taruh nama yang spesifik di atas.
+                - Kalau nama barang tidak cocok, dipakai gambar sesuai kategori,
+                  lalu image_url dari controller, lalu simbol ✦.
+            --}}
+            @php
+                $petaGambar = [
+                    // Alat musik
+                    'gitarlistrik'    => 'gitarlistrik.png',
+                    'gitarakustik'    => 'gitarakustik.png',
+                    'talempongcanang' => 'talempongcanang.png',
+                    'talempongpakcik' => 'talempongpakcik.png',
+                    'talempongpacik'  => 'talempongpakcik.png',
+                    'talempongritmis' => 'talempongritmis.png',
+                    'syntesizer'      => 'syntesizerdigital.png',
+                    'synthesizer'     => 'syntesizerdigital.png',
+                    'sintesizer'      => 'syntesizerdigital.png',
+                    'keyboard'        => 'syntesizerdigital.png',
+                    'bansi'           => 'bansi.png',
+                    'bass'            => 'bass.png',
+                    'drum'            => 'drum.png',
+                    'flute'           => 'flute.png',
+                    'jimbe'           => 'jimbe.png',
+                    'sarunai'         => 'sarunai.png',
+                    'suling'          => 'suling.png',
+                    'tambur'          => 'tambur.png',
+                    'karawitan'       => 'musik & karawitan.png',
+
+                    // Kostum
+                    'tradisional'     => 'tari tradisisonal.png',
+                    'sambut'          => 'coverbajuadat.png',
+                    'bajuadat'        => 'coverbajuadat.png',
+                    'kostum'          => 'coverbajuadat.png',
+                ];
+
+                $petaKategori = [
+                    'kostum'     => 'coverbajuadat.png',
+                    'alat_musik' => 'coverkatalogalatmusik.png',
+                    'alatmusik'  => 'coverkatalogalatmusik.png',
+                    'musik'      => 'coverkatalogalatmusik.png',
+                ];
+            @endphp
+
             <div class="rental-item-grid">
                 @forelse ($barang as $b)
                     @php
                         $tersedia = (int) ($b['tersedia'] ?? 0);
+
+                        // 1) cocokkan dari nama barang
+                        $kunciNama = strtolower(preg_replace('/\s+/', '', $b['name'] ?? ''));
+                        $berkasGambar = null;
+
+                        foreach ($petaGambar as $kunci => $berkas) {
+                            if (str_contains($kunciNama, $kunci)) {
+                                $berkasGambar = 'images/' . $berkas;
+                                break;
+                            }
+                        }
+
+                        // 2) cadangan: dari kategori
+                        if (!$berkasGambar) {
+                            $kunciKategori = strtolower(str_replace(' ', '_', $b['category'] ?? ''));
+                            if (isset($petaKategori[$kunciKategori])) {
+                                $berkasGambar = 'images/' . $petaKategori[$kunciKategori];
+                            }
+                        }
+
+                        // 3) cadangan terakhir: image_url dari controller
+                        $berkasGambar = $berkasGambar ?: ($b['image_url'] ?? null);
+
+                        if ($berkasGambar) {
+                            $srcGambar = \Illuminate\Support\Str::startsWith($berkasGambar, ['http://', 'https://'])
+                                ? $berkasGambar
+                                : asset(implode('/', array_map('rawurlencode', explode('/', ltrim($berkasGambar, '/')))));
+                        } else {
+                            $srcGambar = null;
+                        }
                     @endphp
 
                     <article class="rental-item @auth {{ $tersedia <= 0 ? 'rental-item-unavailable' : '' }} @endauth">
                         <div class="rental-item-image">
-                            @if (!empty($b['image_url']))
+                            @if ($srcGambar)
                                 <img
-                                    src="{{ \Illuminate\Support\Str::startsWith($b['image_url'], ['http://', 'https://']) ? $b['image_url'] : asset($b['image_url']) }}"
+                                    src="{{ $srcGambar }}"
                                     alt="{{ $b['name'] }}"
                                     onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
                                 <span class="rental-image-placeholder" style="display:none;">✦</span>

@@ -41,46 +41,93 @@ class PesananController extends Controller
                     'dp_reject_reason'
                 )
                 ->where('customer_id', $request->user()->id)
-                ->orderByDesc('id')->get(),
+                ->orderByDesc('id')
+                ->get(),
         ]);
     }
 
     public function show(Request $request, Order $order)
     {
         $this->milik($request, $order);
-        $order->load(['package','addons','rentals.inventoryItem','payments' => fn ($q) => $q->orderBy('id'),]);
 
-        $menunggu = fn (string $jenis) => $order->payments->where('type', $jenis)->where('status', 'pending')->isNotEmpty();
+        $order->load([
+            'package',
+            'addons',
+            'rentals.inventoryItem',
+            'payments' => function ($query) {
+                $query->orderBy('id', 'asc');
+            },
+        ]);
+
+        // Pastikan URL bukti pembayaran tersedia untuk setiap pembayaran.
+        $order->payments->each(function ($payment) {
+            $payment->append('proof_url');
+        });
+
+        $menunggu = fn (string $jenis) =>
+            $order->payments
+                ->where('type', $jenis)
+                ->where('status', 'pending')
+                ->isNotEmpty();
 
         return view('pesanan.show', [
             'order'     => $order,
-            'dibayar'   => (float) $order->payments->where('status', 'verified')->sum('amount'),
+            'dibayar'   => (float) $order->payments
+                ->where('status', 'verified')
+                ->sum('amount'),
             'sisa'      => $this->orders->remaining($order),
             'waUrl'     => $this->orders->whatsappUrl($order),
             'info'      => $this->orders->paymentInfo(),
-            'bisaDp'    => $order->status === 'pending_verification' && !$menunggu('dp'),
-            'bisaLunas' => in_array($order->status, ['approved', 'completed'], true) && $order->lunas_at === null && !$menunggu('pelunasan'),
+            'bisaDp'    => $order->status === 'pending_verification'
+                && !$menunggu('dp'),
+            'bisaLunas' => in_array($order->status, ['approved', 'completed'], true)
+                && $order->lunas_at === null
+                && !$menunggu('pelunasan'),
         ]);
     }
 
-    /** Unggah ulang bukti DP (setelah ditolak Owner). */
+    /** Unggah ulang bukti DP setelah ditolak Owner. */
     public function unggahDp(Request $request, Order $order)
     {
         $this->milik($request, $order);
+
         $d = $this->validasiBukti($request);
 
-        $this->terjemahkan(fn () => $this->orders->uploadDpProof($order, $request->user(), $request->file('proof'), $d['payment_method'], isset($d['amount']) ? (float) $d['amount'] : null));
-        return redirect()->route('pesanan.show', ['order' => $order->code])->with('status', 'Bukti DP terkirim dan menunggu verifikasi Owner.');
+        $this->terjemahkan(fn () =>
+            $this->orders->uploadDpProof(
+                $order,
+                $request->user(),
+                $request->file('proof'),
+                $d['payment_method'],
+                isset($d['amount']) ? (float) $d['amount'] : null
+            )
+        );
+
+        return redirect()
+            ->route('pesanan.show', ['order' => $order->code])
+            ->with('status', 'Bukti DP terkirim dan menunggu verifikasi Owner.');
     }
 
     /** Unggah bukti pelunasan sisa tagihan. */
     public function unggahPelunasan(Request $request, Order $order)
     {
         $this->milik($request, $order);
+
         $d = $this->validasiBukti($request);
 
-        $this->terjemahkan(fn () => $this->orders->uploadPelunasan($order, $request->user(), $request->file('proof'), $d['payment_method'], isset($d['amount']) ? (float) $d['amount'] : null));
-        return redirect()->route('pesanan.show', ['order' => $order->code])->with('status', 'Bukti pelunasan terkirim dan menunggu verifikasi Owner.');
+        $this->terjemahkan(fn () =>
+            $this->orders->uploadPelunasan(
+                $order,
+                $request->user(),
+                $request->file('proof'),
+                $d['payment_method'],
+                isset($d['amount']) ? (float) $d['amount'] : null
+            )
+        );
+
+        return redirect()
+            ->route('pesanan.show', ['order' => $order->code])
+            ->with('status', 'Bukti pelunasan terkirim dan menunggu verifikasi Owner.');
     }
 
     /** Pelanggan hanya dapat membatalkan pesanan yang masih menunggu verifikasi DP. */
@@ -98,11 +145,13 @@ class PesananController extends Controller
             ]);
         }
 
-        $this->terjemahkan(fn () => $this->orders->cancel(
-            $order,
-            $request->user(),
-            $data['reason']
-        ));
+        $this->terjemahkan(fn () =>
+            $this->orders->cancel(
+                $order,
+                $request->user(),
+                $data['reason']
+            )
+        );
 
         return redirect()
             ->route('pesanan.show', ['order' => $order->code])
