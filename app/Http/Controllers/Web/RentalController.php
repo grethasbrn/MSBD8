@@ -9,11 +9,12 @@ use App\Services\RentalReturnService;
 use App\Support\DbErrors;
 use App\Support\Validasi;
 use Carbon\Carbon;
+use DomainException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Throwable;
-use DomainException;
+
 /**
  * Alur rental untuk pelanggan dan staf:
  *   /rental                     : katalog barang + pilih tanggal sewa + ringkasan biaya
@@ -125,7 +126,8 @@ class RentalController extends Controller
         $order = Order::query()->where('code', $code)->firstOrFail();
 
         abort_unless(
-            $order->customer_id === $request->user()->id || $request->user()->role === 'owner',
+            (int) $order->customer_id === (int) $request->user()->id
+                || $this->bolehRekamPengembalian($request->user(), $order),
             404,
         );
 

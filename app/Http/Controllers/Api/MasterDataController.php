@@ -48,6 +48,8 @@ class MasterDataController extends Controller
                 'image_url'   => 'nullable|string|max:500',
                 'subcategory' => 'nullable|string|max:100',   // kelompok di halaman katalog
                 'unit_label'  => 'string|max:20',             // Unit / Set / Set Lengkap
+                'stock_quantity' => 'integer|min:0|max:100000', // stok yang disewakan
+                'rental_price'   => 'numeric|min:0',            // harga sewa per unit per hari
             ]],
             'gallery' => [GalleryItem::class, [
                 'title'        => 'required|string|max:150',

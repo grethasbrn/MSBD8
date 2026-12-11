@@ -86,6 +86,7 @@ class DatabaseSeeder extends Seeder
                     'code' => sprintf('ALT-%03d', $no++), 'name' => $nama, 'category' => 'alat_musik',
                     'unit_label' => str_starts_with($nama, 'Talempong') ? 'Set' : 'Unit',
                     'description' => $deskripsi, 'image_url' => $gambar,
+                    'stock_quantity' => 1, 'rental_price' => 25000, // CONTOH harga sewa/hari - GANTI sesuai tarif sanggar
                 ]);
             }
         }
@@ -138,6 +139,7 @@ class DatabaseSeeder extends Seeder
                     'code' => sprintf('KST-%03d', $no++), 'name' => $nama, 'category' => 'kostum',
                     'subcategory' => $kelompok, 'unit_label' => $satuan,
                     'description' => $deskripsi, 'image_url' => $gambar,
+                    'stock_quantity' => 1, 'rental_price' => 15000, // CONTOH harga sewa/hari - GANTI sesuai tarif sanggar
                 ]);
             }
         }

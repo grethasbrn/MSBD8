@@ -70,15 +70,6 @@ class RentalPaymentAdminController extends Controller
             ->with('order:id,code,status,rentals_total')
             ->get();
 
-        $pelanggan = Order::query()
-            ->select('customer_id')
-            ->with('customer:id,name,phone')
-            ->get()
-            ->pluck('customer')
-            ->filter()
-            ->unique('id')
-            ->values();
-
         $ringkasanPesanan = $pending
             ->pluck('order')
             ->filter()
@@ -150,12 +141,15 @@ class RentalPaymentAdminController extends Controller
     {
         try {
             $aksi();
+        } catch (\DomainException $e) {
+            throw ValidationException::withMessages(['umum' => $e->getMessage()]);
+        } catch (QueryException $e) {
+            throw ValidationException::withMessages([
+                'umum' => \App\Support\DbErrors::message($e) ?? 'Terjadi kesalahan pada database.',
+            ]);
         } catch (Throwable $e) {
-            $pesan = $e->getMessage();
-            if ($e instanceof QueryException) {
-                $pesan = \App\Support\DbErrors::message($e) ?? 'Terjadi kesalahan pada database.';
-            }
-            throw ValidationException::withMessages(['umum' => $pesan]);
+            report($e);   // detail teknis hanya masuk log, tidak ditampilkan ke pengguna
+            throw ValidationException::withMessages(['umum' => 'Terjadi kesalahan. Coba beberapa saat lagi.']);
         }
     }
 }

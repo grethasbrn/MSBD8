@@ -3,17 +3,18 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Concerns\MenerjemahkanGalat;
 use App\Models\EventAssignment;
-use App\Models\Honorarium;
-use App\Models\HonorRate;
 use App\Models\Order;
-use App\Support\Tx;
+use App\Services\OrderService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class HonorariumController extends Controller
 {
+    use MenerjemahkanGalat;
+
+    public function __construct(private OrderService $orders) {}
+
     public function index(Order $order)
     {
         $assignments = EventAssignment::with(['user', 'honorarium.paidBy'])
@@ -22,72 +23,21 @@ class HonorariumController extends Controller
             ->orderBy('role')
             ->get();
 
-        return view('dashboard.honorarium', compact(
-            'order',
-            'assignments'
-        ));
+        return view('dashboard.honorarium', compact('order', 'assignments'));
     }
 
+    /**
+     * Pencairan honor memakai jalur yang SAMA dengan API (OrderService::disburseHonor →
+     * fn_cairkan_honor) sehingga aturan wajib berlaku di web: acara Completed, pesanan LUNAS,
+     * ada presensi, belum pernah dicairkan, dan penerima mendapat notifikasi.
+     */
+    public function cairkan(Order $order): RedirectResponse
+    {
+        $ringkasan = $this->terjemahkan(fn () => $this->orders->disburseHonor($order, auth()->user()));
 
-public function cairkan(Order $order): RedirectResponse
-{
-    Tx::run(auth()->user(), function () use ($order) {
-        // Kunci pesanan dan ambil status terbaru dari database.
-        $lockedOrder = Order::whereKey($order->id)
-            ->lockForUpdate()
-            ->firstOrFail();
-
-        if ($lockedOrder->status !== 'completed') {
-            throw ValidationException::withMessages([
-                'honorarium' => 'Acara harus diselesaikan oleh Korlap sebelum honorarium dapat dicairkan.'
-            ]);
-        }
-
-        if (!$lockedOrder->event_date) {
-            throw ValidationException::withMessages([
-                'honorarium' => 'Tanggal acara belum tersedia.'
-            ]);
-        }
-
-        $tanggalAcara = \Carbon\Carbon::parse($lockedOrder->event_date)->startOfDay();
-
-        if (now('Asia/Jakarta')->startOfDay()->lt($tanggalAcara)) {
-            throw ValidationException::withMessages([
-                'honorarium' => 'Honorarium hanya dapat dicairkan pada tanggal acara atau setelahnya.'
-            ]);
-        }
-
-        $assignments = EventAssignment::where('order_id', $lockedOrder->id)
-            ->where('status', 'diterima')
-            ->whereNotNull('attended_at')
-            ->whereDoesntHave('honorarium')
-            ->lockForUpdate()
-            ->get();
-
-        if ($assignments->isEmpty()) {
-            throw ValidationException::withMessages([
-                'honorarium' => 'Belum ada anggota hadir yang honornya dapat dicairkan.'
-            ]);
-        }
-
-        foreach ($assignments as $assignment) {
-            $rate = HonorRate::where('role', $assignment->role)->first();
-
-            if (!$rate) {
-                throw ValidationException::withMessages([
-                    'honorarium' => "Tarif honor untuk {$assignment->role} belum tersedia."
-                ]);
-            }
-
-            Honorarium::create([
-                'assignment_id' => $assignment->id,
-                'amount' => $rate->amount,
-                'paid_by' => auth()->id(),
-                'paid_at' => now(),
-            ]);
-        }
-    }, 'Pencairan honorarium');
-
-    return back()->with('success', 'Honorarium berhasil dicairkan.');
-}
+        return back()->with(
+            'success',
+            "Honorarium berhasil dicairkan untuk {$ringkasan->jumlah_penerima} anggota."
+        );
+    }
 }
