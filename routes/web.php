@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Http\Controllers\Web\AuthController;
@@ -34,7 +35,6 @@ Route::get('/kostum', [KatalogController::class, 'kostum'])
 
 /* =========================================================
    LOGIN, REGISTER, LOGOUT
-   (POST dibatasi 10 permintaan per menit untuk mencegah tebak password)
 ========================================================= */
 
 Route::get('/login', [AuthController::class, 'formLogin'])
@@ -79,7 +79,6 @@ Route::middleware(EnsureWebRole::class . ':customer')->group(function () {
 
     Route::post('/pesan/kirim', [PesanController::class, 'kirim'])
         ->name('pesan.kirim');
-
 
     Route::get('/pesanan', [PesananController::class, 'index'])
         ->name('pesanan.index');
@@ -131,9 +130,15 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::post('/pesanan/{order}/rental-returns', [RentalReturnController::class, 'store'])
             ->name('rental-returns.store');
 
+        // Form buat pesanan pelanggan oleh Owner
         Route::get('/pesanan/buat', [OwnerPesananController::class, 'create'])
             ->name('pesanan.create');
 
+        // Menghitung rincian harga secara dinamis
+        Route::post('/pesanan/kutipan', [OwnerPesananController::class, 'quote'])
+            ->name('pesanan.quote');
+
+        // Menyimpan pesanan yang dibuat Owner
         Route::post('/pesanan', [OwnerPesananController::class, 'store'])
             ->name('pesanan.store');
 
@@ -164,7 +169,7 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::get('/laporan', [LaporanController::class, 'index'])
             ->name('laporan.index');
 
-        // Pusat verifikasi pembayaran (semua jenis): owner.pembayaran.index
+        // Pusat verifikasi pembayaran
         Route::get('/pembayaran', [OwnerPembayaranController::class, 'index'])
             ->name('pembayaran.index');
 
@@ -257,8 +262,7 @@ Route::get('/rental', [RentalController::class, 'index'])
     ->name('rental.katalog');
 
 
-// Semua aktivitas transaksi rental wajib login DAN akun aktif
-// (EnsureWebRole juga memeriksa is_active; 'auth' saja tidak).
+// Semua aktivitas transaksi rental wajib login dan akun aktif
 Route::middleware(EnsureWebRole::class . ':customer,owner,korlap,helper,penari,pemusik')->group(function () {
 
     // Menghitung kutipan harga rental
@@ -299,7 +303,7 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::get('/pesanan/{order}/pembayaran', [RentalPaymentAdminController::class, 'showOrderPayments'])
             ->name('rental.admin.pesanan.pembayaran');
 
-        // Halaman lama diarahkan ke pusat verifikasi pembayaran yang baru
+        // Halaman lama diarahkan ke pusat verifikasi pembayaran
         Route::get('/pembayaran', fn () => redirect()->route('owner.pembayaran.index'))
             ->name('rental.admin.pembayaran');
 

@@ -1,309 +1,945 @@
 @extends('layouts.app')
+
 @section('title', 'Dashboard Owner - Sanggar Tri Arga')
 
 @push('styles')
 <style>
+:root {
+    --maroon: #681d25;
+    --maroon-dark: #4a1219;
+    --gold: #d4af37;
+    --cream: #faf6eb;
+    --white: #fff;
+    --text: #292522;
+    --muted: #898176;
+    --border: #eee5d5;
+}
+
+* {
+    box-sizing: border-box;
+}
+
 .owner-dashboard {
-    --od-navy: #0d1626;
-    --od-maroon: #4a1215;
-    --od-gold: #d4af37;
-    --od-gold-light: #f5d77f;
-    --od-cream: #fcf9f2;
-    --od-muted: #77736d;
-    background: var(--od-cream);
+    background: var(--cream);
     min-height: 100vh;
-    padding-bottom: 55px;
-    color: var(--od-navy);
+    color: var(--text);
+    font-family: Georgia, serif;
 }
-.od-container { width: min(1160px, calc(100% - 40px)); margin: auto; }
-.od-header {
-    background: linear-gradient(120deg, #0d1626, #192a42);
-    border-bottom: 4px solid var(--od-gold);
+
+/* HEADER */
+.od-topbar {
+    height: 76px;
+    background: var(--maroon);
+    border-bottom: 3px solid var(--gold);
     color: white;
-    padding: 25px 0 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 35px;
 }
-.od-header-inner {
-    display: flex; justify-content: space-between; align-items: center;
-    gap: 20px; flex-wrap: wrap;
+
+.od-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
 }
-.od-brand { display: flex; align-items: center; gap: 14px; }
-.od-brand img { width: 55px; height: 55px; object-fit: contain; }
-.od-brand-name { color: var(--od-gold-light); font-size: 13px; letter-spacing: 2px; }
-.od-brand-name strong { display: block; color: white; font-size: 19px; letter-spacing: 1px; }
-.od-eyebrow { color: var(--od-gold); font-size: 11px; letter-spacing: 2.5px; font-weight: bold; margin: 0 0 8px; }
-.od-header h1 {
-    font-family: "Times New Roman", Times, serif;
-    font-size: clamp(27px, 4vw, 38px); color: white; margin: 0 0 8px;
+
+.od-brand img {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    background: white;
+    border-radius: 6px;
 }
-.od-header p { color: #d9deea; margin: 0; font-size: 14px; }
-.od-header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.od-btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    border: 1px solid transparent; border-radius: 7px; padding: 11px 16px;
-    font-family: inherit; font-size: 13px; font-weight: bold; text-decoration: none;
-    cursor: pointer; transition: .2s ease;
+
+.od-brand small {
+    color: var(--gold);
+    display: block;
+    font-size: 12px;
+    letter-spacing: 1px;
 }
-.od-btn:hover { transform: translateY(-2px); filter: brightness(1.06); }
-.od-btn-gold { background: var(--od-gold); color: var(--od-navy); border-color: var(--od-gold-light); }
-.od-btn-navy { background: var(--od-navy); color: white; }
-.od-btn-maroon { background: var(--od-maroon); color: white; }
-.od-btn-light { background: #f3eee3; color: var(--od-navy); border-color: #e4d8bd; }
-.od-btn-outline { background: transparent; color: white; border-color: #aab3c2; }
-.od-btn-small { padding: 8px 12px; font-size: 12px; }
-.od-main { padding-top: 28px; }
-.od-flash {
-    padding: 14px 17px; border-radius: 9px; margin-bottom: 18px;
-    background: #e7f3e9; border-left: 4px solid #43865a; color: #245b35;
+
+.od-brand strong {
+    font-size: 19px;
+    color: white;
 }
-.od-flash.error { background: #f9e9e7; border-left-color: #b83d36; color: #842b27; }
+
+.od-top-right {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.od-top-right span {
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.od-logout {
+    background: transparent;
+    color: white;
+    border: 1px solid #b98b8b;
+    border-radius: 8px;
+    padding: 10px 18px;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.od-logout:hover {
+    background: white;
+    color: var(--maroon);
+}
+
+/* LAYOUT */
+.od-layout {
+    display: flex;
+    min-height: calc(100vh - 76px);
+}
+
+/* SIDEBAR */
+.od-sidebar {
+    width: 230px;
+    flex-shrink: 0;
+    background: #fffaf0;
+    border-right: 1px solid var(--border);
+    padding: 28px 15px;
+}
+
+.od-menu-title {
+    color: #a49a87;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1.5px;
+    margin: 0 14px 20px;
+}
+
+.od-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.od-menu a {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 16px 15px;
+    text-decoration: none;
+    color: #665e54;
+    font-size: 14px;
+    border-radius: 10px;
+    transition: .2s;
+}
+
+.od-menu a:hover,
+.od-menu a.active {
+    background: var(--maroon);
+    color: white;
+}
+
+.od-menu-icon {
+    width: 20px;
+    text-align: center;
+    font-size: 16px;
+}
+
+/* MAIN */
+.od-content {
+    flex: 1;
+    min-width: 0;
+    padding: 32px 35px 45px;
+}
+
+/* WELCOME */
+.od-welcome {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(120deg, #681d25, #852b32);
+    color: white;
+    border-radius: 15px;
+    padding: 36px 32px;
+    min-height: 185px;
+    display: flex;
+    align-items: center;
+    margin-bottom: 25px;
+}
+
+.od-welcome-content {
+    position: relative;
+    z-index: 2;
+}
+
+.od-eyebrow {
+    color: #f1d47b;
+    font-size: 12px;
+    letter-spacing: 2px;
+    font-weight: bold;
+    margin-bottom: 13px;
+}
+
+.od-welcome h1 {
+    color: white;
+    font-size: clamp(25px, 3vw, 37px);
+    margin: 0 0 12px;
+    line-height: 1.2;
+}
+
+.od-welcome p {
+    color: #f4e5df;
+    font-size: 14px;
+    margin: 0;
+    line-height: 1.6;
+}
+
+.od-decoration {
+    position: absolute;
+    right: 55px;
+    top: 15px;
+    font-size: 115px;
+    color: rgba(222, 177, 100, .13);
+}
+
+/* ALERT */
+.od-alert {
+    padding: 14px 18px;
+    border-radius: 9px;
+    margin-bottom: 17px;
+    background: #e8f4e9;
+    color: #28643b;
+    border-left: 4px solid #4a9a5e;
+    font-size: 13px;
+}
+
+.od-alert.error {
+    background: #f9e9e7;
+    color: #842b27;
+    border-left-color: #b83d36;
+}
+
+/* SECTION TITLE */
 .od-section-heading {
-    display: flex; justify-content: space-between; align-items: end;
-    gap: 12px; flex-wrap: wrap; margin: 28px 0 15px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 25px 0 15px;
+    gap: 12px;
 }
+
 .od-section-heading h2 {
-    font-family: "Times New Roman", Times, serif;
-    color: var(--od-navy); font-size: 25px; margin: 0;
+    font-size: 23px;
+    color: var(--maroon-dark);
+    margin: 0;
 }
-.od-section-heading p { color: var(--od-muted); font-size: 13px; margin: 5px 0 0; }
-.od-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; }
+
+.od-section-heading p {
+    color: var(--muted);
+    font-size: 12px;
+    margin: 6px 0 0;
+}
+
+/* STATISTICS */
+.od-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
 .od-stat {
-    position: relative; overflow: hidden; background: white; border: 1px solid #e9dfca;
-    border-radius: 12px; padding: 20px; box-shadow: 0 5px 18px rgba(13,22,38,.045);
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 20px 17px;
+    min-height: 132px;
+    box-shadow: 0 4px 14px rgba(74,18,21,.045);
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    transition: .25s;
 }
-.od-stat:before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--od-gold); }
-.od-stat:nth-child(2):before { background: var(--od-maroon); }
-.od-stat:nth-child(3):before { background: #344f70; }
-.od-stat:nth-child(4):before { background: #b58b32; }
-.od-stat-label { color: var(--od-muted); font-size: 12px; font-weight: bold; letter-spacing: .4px; }
-.od-stat-value { display: block; color: var(--od-navy); font-size: 30px; margin-top: 10px; font-weight: bold; }
-.od-stat-note { color: #969087; font-size: 11px; margin-top: 4px; }
+
+.od-stat:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 9px 22px rgba(74,18,21,.10);
+}
+
+.od-stat-icon {
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-size: 20px;
+    background: #f5e8e8;
+    color: var(--maroon);
+}
+
+.od-stat:nth-child(2) .od-stat-icon {
+    background: #eae9f1;
+    color: #44456d;
+}
+
+.od-stat:nth-child(3) .od-stat-icon {
+    background: #e7f0e7;
+    color: #557a59;
+}
+
+.od-stat-info {
+    min-width: 0;
+}
+
+.od-stat-label {
+    color: #898176;
+    font-size: 12px;
+    line-height: 1.5;
+    display: block;
+}
+
+.od-stat-value {
+    display: block;
+    font-size: 29px;
+    font-weight: bold;
+    color: var(--maroon-dark);
+    margin: 5px 0;
+}
+
+.od-stat-note {
+    color: #aaa195;
+    font-size: 10px;
+}
+
+/* DASHBOARD COLUMNS */
+.od-dashboard-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(280px, .85fr);
+    gap: 18px;
+    margin-top: 25px;
+    align-items: stretch;
+}
+
+/* PANEL */
 .od-panel {
-    background: white; border: 1px solid #e9dfca; border-radius: 12px;
-    padding: 21px; box-shadow: 0 5px 18px rgba(13,22,38,.045);
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px;
+    box-shadow: 0 4px 15px rgba(74,18,21,.045);
+    min-width: 0;
 }
-.od-panel-title {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; flex-wrap: wrap; margin-bottom: 5px;
+
+.od-panel-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
 }
-.od-panel-title h3 {
-    font-family: "Times New Roman", Times, serif; color: var(--od-navy);
-    font-size: 21px; margin: 0;
+
+.od-panel-heading h3 {
+    font-size: 21px;
+    color: var(--maroon-dark);
+    margin: 0;
 }
-.od-muted { color: var(--od-muted); font-size: 12px; line-height: 1.6; }
+
+.od-muted {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.7;
+}
+
 .od-count {
-    background: #f5ecd2; color: #70551a; border-radius: 20px;
-    padding: 6px 10px; font-size: 11px; font-weight: bold;
+    background: #f7efd9;
+    color: #896a20;
+    padding: 7px 12px;
+    border-radius: 30px;
+    font-size: 11px;
+    font-weight: bold;
 }
-.od-notifications { margin-top: 25px; }
+
+/* NOTIFICATIONS */
+.od-notif-list {
+    margin-top: 15px;
+}
+
 .od-notif {
-    display: flex; gap: 12px; padding: 14px 0;
+    display: flex;
+    gap: 12px;
+    padding: 16px 2px;
+    border-top: 1px solid #f0eadf;
+}
+
+.od-notif-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--gold);
+    flex-shrink: 0;
+    margin-top: 5px;
+}
+
+.od-notif-content {
+    min-width: 0;
+}
+
+.od-notif-content strong {
+    color: var(--maroon-dark);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.od-notif-content p {
+    font-size: 12px;
+    color: #71695f;
+    line-height: 1.6;
+    margin: 6px 0;
+}
+
+.od-notif-date {
+    font-size: 10px;
+    color: #aaa195;
+}
+
+.od-new {
+    color: #a57b1d;
+    font-size: 10px;
+    font-weight: bold;
+    margin-left: 5px;
+}
+
+.od-empty {
+    color: var(--muted);
+    font-size: 13px;
+    padding: 20px 0;
+}
+
+/* PHOTO CARD */
+.od-photo-card {
+    min-height: 390px;
+    border-radius: 14px;
+    overflow: hidden;
+    position: relative;
+    background:
+        linear-gradient(to top, rgba(55, 9, 17, .88), rgba(74, 18, 25, .15)),
+        url('{{ asset('images/dashboard-sanggar.jpg') }}') center/cover no-repeat,
+        var(--maroon);
+    display: flex;
+    align-items: flex-end;
+    padding: 27px;
+    box-shadow: 0 5px 18px rgba(74,18,21,.10);
+}
+
+.od-photo-content {
+    position: relative;
+    z-index: 2;
+    color: white;
+}
+
+.od-photo-content span {
+    color: #f1d47b;
+    font-size: 11px;
+    letter-spacing: 2px;
+    font-weight: bold;
+}
+
+.od-photo-content h3 {
+    font-size: 25px;
+    line-height: 1.3;
+    margin: 12px 0;
+    color: white;
+}
+
+.od-photo-content p {
+    color: #f5e8e3;
+    font-size: 12px;
+    line-height: 1.7;
+    margin: 0;
+}
+
+/* EVENT */
+.od-item {
+    padding: 16px 0;
     border-top: 1px solid #eee8dc;
 }
-.od-notif:first-of-type { margin-top: 10px; }
-.od-notif-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--od-gold); flex: 0 0 9px; margin-top: 6px; }
-.od-notif-content { min-width: 0; flex: 1; }
-.od-notif-content strong { color: var(--od-navy); font-size: 14px; }
-.od-notif-content p { color: #5f5b55; font-size: 13px; margin: 5px 0; line-height: 1.5; }
-.od-new { color: #a36d12; font-size: 10px; font-weight: bold; margin-left: 5px; }
-.od-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 17px; margin-top: 20px; align-items: start; }
-.od-item { padding: 16px 0; border-top: 1px solid #eee8dc; }
-.od-item:first-of-type { margin-top: 8px; }
-.od-item-top { display: flex; justify-content: space-between; gap: 12px; align-items: start; flex-wrap: wrap; }
-.od-item strong { color: var(--od-navy); font-size: 14px; }
-.od-item-meta { color: var(--od-muted); font-size: 12px; line-height: 1.7; margin-top: 5px; }
-.od-amount { color: var(--od-maroon); font-size: 16px; font-weight: bold; margin-top: 8px; }
-.od-item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-.od-link { color: #8b6320; font-weight: bold; font-size: 12px; text-decoration: none; }
-.od-link:hover { text-decoration: underline; }
-.od-empty { padding: 22px 0 8px; color: var(--od-muted); font-size: 13px; }
+
+.od-item strong {
+    color: var(--maroon-dark);
+    font-size: 13px;
+}
+
+.od-item-meta {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.8;
+    margin-top: 6px;
+}
+
+.od-item-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.od-btn {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    padding: 9px 13px;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: .2s;
+}
+
+.od-btn:hover {
+    transform: translateY(-2px);
+}
+
+.od-btn-gold {
+    background: var(--gold);
+    color: #292522;
+}
+
+.od-btn-navy {
+    background: #24364c;
+    color: white;
+}
+
+/* QUICK ACTION */
 .od-quick-actions {
-    margin-top: 22px; padding: 20px; border-radius: 12px;
-    background: linear-gradient(120deg, #0d1626, #1b2b43);
-    border: 1px solid var(--od-gold); color: white;
+    background: var(--maroon);
+    border-radius: 14px;
+    padding: 23px;
+    margin-top: 22px;
+    color: white;
 }
-.od-quick-actions h3 { color: var(--od-gold-light); font-family: "Times New Roman", Times, serif; font-size: 21px; margin: 0 0 5px; }
-.od-quick-actions p { color: #d2d9e3; font-size: 12px; margin: 0 0 15px; }
-.od-quick-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
-@media(max-width: 850px) {
-    .od-stats { grid-template-columns: repeat(2, 1fr); }
-    .od-columns { grid-template-columns: 1fr; }
+
+.od-quick-actions h3 {
+    color: #f1d47b;
+    font-size: 21px;
+    margin: 0 0 7px;
 }
-@media(max-width: 520px) {
-    .od-container { width: min(100% - 26px, 1160px); }
-    .od-header { padding: 20px 0 24px; }
-    .od-header-inner { align-items: flex-start; }
-    .od-header-actions { width: 100%; }
-    .od-header-actions .od-btn { flex: 1; }
-    .od-stats { gap: 10px; }
-    .od-stat { padding: 15px 13px; }
-    .od-stat-value { font-size: 25px; }
-    .od-panel { padding: 16px; }
+
+.od-quick-actions p {
+    color: #ead9d5;
+    font-size: 12px;
+    margin: 0 0 15px;
+}
+
+.od-quick-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+/* RESPONSIVE */
+@media(max-width: 1100px) {
+    .od-content {
+        padding: 25px 20px;
+    }
+
+    .od-stats {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .od-dashboard-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .od-photo-card {
+        min-height: 280px;
+    }
+}
+
+@media(max-width: 750px) {
+    .od-topbar {
+        padding: 0 15px;
+    }
+
+    .od-sidebar {
+        width: 75px;
+        padding: 20px 9px;
+    }
+
+    .od-menu-title {
+        display: none;
+    }
+
+    .od-menu a {
+        justify-content: center;
+        padding: 15px 5px;
+        font-size: 0;
+    }
+
+    .od-menu-icon {
+        font-size: 19px;
+    }
+
+    .od-content {
+        padding: 20px 13px;
+    }
+
+    .od-welcome {
+        padding: 25px 20px;
+        min-height: 160px;
+    }
+
+    .od-decoration {
+        right: 10px;
+        font-size: 80px;
+    }
+}
+
+@media(max-width: 480px) {
+    .od-brand img {
+        width: 39px;
+        height: 39px;
+    }
+
+    .od-brand strong {
+        font-size: 15px;
+    }
+
+    .od-top-right span {
+        display: none;
+    }
+
+    .od-logout {
+        padding: 8px 12px;
+        font-size: 11px;
+    }
+
+    .od-stats {
+        gap: 9px;
+    }
+
+    .od-stat {
+        padding: 13px 10px;
+        gap: 8px;
+        min-height: 105px;
+    }
+
+    .od-stat-icon {
+        width: 32px;
+        height: 32px;
+        font-size: 15px;
+    }
+
+    .od-stat-value {
+        font-size: 23px;
+    }
+
+    .od-stat-label {
+        font-size: 10px;
+    }
+
+    .od-stat-note {
+        font-size: 9px;
+    }
+
+    .od-panel {
+        padding: 16px;
+    }
+
+    .od-panel-heading h3 {
+        font-size: 18px;
+    }
 }
 </style>
 @endpush
 
 @section('content')
+
 <div class="owner-dashboard">
-    <header class="od-header">
-        <div class="od-container od-header-inner">
+
+    {{-- HEADER --}}
+    <header class="od-topbar">
+        <div class="od-brand">
+            <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar">
             <div>
-                <div class="od-brand">
-                    <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar Tri Arga">
-                    <div class="od-brand-name">SANGGAR <strong>TRI ARGA</strong></div>
-                </div>
-                <div style="margin-top:22px;">
-                    <p class="od-eyebrow">PANEL MANAJEMEN SANGGAR</p>
-                    <h1>Dashboard Owner</h1>
-                    <p>Selamat datang, {{ auth()->user()->name }}. Kelola pesanan dan kegiatan sanggar dari sini.</p>
-                </div>
+                <small>SANGGAR</small>
+                <strong>TRI ARGA</strong>
             </div>
-            <div class="od-header-actions">
-                <a class="od-btn od-btn-gold" href="{{ route('owner.pesanan.create') }}">＋ Buat Pesanan</a>
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-                    <button type="submit" class="od-btn od-btn-outline">Keluar</button>
-                </form>
-            </div>
+        </div>
+
+        <div class="od-top-right">
+            <span>◉ &nbsp; Owner Sanggar</span>
+
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button class="od-logout" type="submit">Keluar</button>
+            </form>
         </div>
     </header>
 
-    <main class="od-container od-main">
-        @if(session('status'))
-            <div class="od-flash">{{ session('status') }}</div>
-        @endif
+    <div class="od-layout">
 
-        @if($errors->any())
-            <div class="od-flash error">{{ $errors->first() }}</div>
-        @endif
+        {{-- SIDEBAR --}}
+        <aside class="od-sidebar">
+            <p class="od-menu-title">MENU UTAMA</p>
 
-        <div class="od-section-heading">
-            <div>
-                <h2>Ringkasan Sanggar</h2>
-                <p>Pantau aktivitas dan kondisi pesanan secara sekilas.</p>
+            <nav class="od-menu">
+
+                <a href="{{ route('dashboard.owner') }}"
+                   class="{{ request()->routeIs('dashboard.owner') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▦</span>
+                    Dashboard
+                </a>
+
+                <a href="{{ route('owner.pesanan.index') }}"
+                   class="{{ request()->routeIs('owner.pesanan.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▤</span>
+                    Pesanan
+                </a>
+
+                <a href="{{ route('rental.katalog') }}"
+                   class="{{ request()->routeIs('rental.katalog') ? 'active' : '' }}">
+                    <span class="od-menu-icon">♧</span>
+                    Rental
+                </a>
+
+                <a href="{{ route('owner.pembayaran.index') }}"
+                   class="{{ request()->routeIs('owner.pembayaran.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▣</span>
+                    Pembayaran
+                </a>
+
+                <a href="{{ route('owner.laporan.index') }}"
+                   class="{{ request()->routeIs('owner.laporan.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▧</span>
+                    Laporan
+                </a>
+
+            </nav>
+        </aside>
+
+        {{-- MAIN CONTENT --}}
+        <main class="od-content">
+
+            @if(session('status'))
+                <div class="od-alert">
+                    {{ session('status') }}
+                </div>
+            @endif
+
+            @if($errors->any())
+                <div class="od-alert error">
+                    {{ $errors->first() }}
+                </div>
+            @endif
+
+            {{-- WELCOME --}}
+            <section class="od-welcome">
+                <div class="od-welcome-content">
+                    <div class="od-eyebrow">
+                        PANEL MANAJEMEN SANGGAR
+                    </div>
+
+                    <h1>Selamat datang, Owner Sanggar!</h1>
+
+                    <p>
+                        Kelola pesanan, rental, dan kegiatan sanggar dengan mudah.
+                    </p>
+                </div>
+
+                <div class="od-decoration">✦</div>
+            </section>
+
+            {{-- STATISTIK --}}
+            <div class="od-section-heading">
+                <div>
+                    <h2>Ringkasan Sanggar</h2>
+                    <p>Pantau aktivitas dan kondisi sanggar.</p>
+                </div>
             </div>
-        </div>
 
-        <section class="od-stats">
-            <article class="od-stat">
-                <span class="od-stat-label">TOTAL PESANAN</span>
-                <strong class="od-stat-value">{{ number_format($ringkasan['total_pesanan']) }}</strong>
-                <div class="od-stat-note">Seluruh pesanan tercatat</div>
-            </article>
-            <article class="od-stat">
-                <span class="od-stat-label">MENUNGGU VERIFIKASI DP</span>
-                <strong class="od-stat-value">{{ number_format($ringkasan['menunggu_dp']) }}</strong>
-                <div class="od-stat-note">Perlu pemeriksaan pembayaran</div>
-            </article>
-            <article class="od-stat">
-                <span class="od-stat-label">PESANAN AKTIF</span>
-                <strong class="od-stat-value">{{ number_format($ringkasan['pesanan_aktif']) }}</strong>
-                <div class="od-stat-note">Pesanan yang sedang berjalan</div>
-            </article>
-            <article class="od-stat">
-                <span class="od-stat-label">ACARA MENDATANG</span>
-                <strong class="od-stat-value">{{ number_format($ringkasan['acara_mendatang']) }}</strong>
-                <div class="od-stat-note">Jadwal pertunjukan berikutnya</div>
-            </article>
-        </section>
+            <section class="od-stats">
 
-        <section class="od-panel od-notifications">
-            <div class="od-panel-title">
-                <h3>Notifikasi</h3>
-                <span class="od-count">{{ $notifikasi->whereNull('read_at')->count() }} belum dibaca</span>
-            </div>
-            <p class="od-muted">Informasi terbaru terkait aktivitas sanggar.</p>
+                <article class="od-stat">
+                    <div class="od-stat-icon">▦</div>
+                    <div class="od-stat-info">
+                        <span class="od-stat-label">Total Pesanan</span>
+                        <strong class="od-stat-value">
+                            {{ number_format($ringkasan['total_pesanan']) }}
+                        </strong>
+                        <span class="od-stat-note">
+                            Seluruh pesanan tercatat
+                        </span>
+                    </div>
+                </article>
 
-            @forelse($notifikasi as $notif)
-                <div class="od-notif">
-                    <span class="od-notif-dot"></span>
-                    <div class="od-notif-content">
-                        <strong>{{ $notif->title }}</strong>
-                        @if(!$notif->read_at)
-                            <span class="od-new">BARU</span>
-                        @endif
-                        <p>{{ $notif->body }}</p>
-                        <span class="od-muted">{{ $notif->created_at?->format('d/m/Y H:i') }}</span>
+                <article class="od-stat">
+                    <div class="od-stat-icon">♫</div>
+                    <div class="od-stat-info">
+                        <span class="od-stat-label">Pesanan Aktif</span>
+                        <strong class="od-stat-value">
+                            {{ number_format($ringkasan['pesanan_aktif']) }}
+                        </strong>
+                        <span class="od-stat-note">
+                            Dalam proses
+                        </span>
+                    </div>
+                </article>
+
+                <article class="od-stat">
+                    <div class="od-stat-icon">◷</div>
+                    <div class="od-stat-info">
+                        <span class="od-stat-label">Acara Mendatang</span>
+                        <strong class="od-stat-value">
+                            {{ number_format($ringkasan['acara_mendatang']) }}
+                        </strong>
+                        <span class="od-stat-note">
+                            Jadwal tersedia
+                        </span>
+                    </div>
+                </article>
+
+            </section>
+
+            {{-- AKTIVITAS DAN FOTO --}}
+            <section class="od-dashboard-grid">
+
+                <div class="od-panel">
+                    <div class="od-panel-heading">
+                        <h3>Aktivitas Terbaru</h3>
+
+                        <span class="od-count">
+                            {{ $notifikasi->whereNull('read_at')->count() }}
+                            belum dibaca
+                        </span>
+                    </div>
+
+                    <p class="od-muted">
+                        Informasi terbaru terkait aktivitas sanggar.
+                    </p>
+
+                    <div class="od-notif-list">
+                        @forelse($notifikasi->take(5) as $notif)
+                            <article class="od-notif">
+                                <span class="od-notif-dot"></span>
+
+                                <div class="od-notif-content">
+                                    <strong>{{ $notif->title }}</strong>
+
+                                    @if(!$notif->read_at)
+                                        <span class="od-new">BARU</span>
+                                    @endif
+
+                                    <p>{{ $notif->body }}</p>
+
+                                    <span class="od-notif-date">
+                                        {{ $notif->created_at?->format('d/m/Y H:i') }}
+                                    </span>
+                                </div>
+                            </article>
+                        @empty
+                            <div class="od-empty">
+                                Belum ada aktivitas terbaru.
+                            </div>
+                        @endforelse
                     </div>
                 </div>
-            @empty
-                <div class="od-empty">Belum ada notifikasi.</div>
-            @endforelse
-        </section>
 
-        <div class="od-columns">
-            <section class="od-panel">
-                <div class="od-panel-title">
-                    <h3>Pembayaran Menunggu Verifikasi</h3>
+                {{-- FOTO SANGGAR --}}
+                <div class="od-photo-card">
+                    <div class="od-photo-content">
+                        <span>SANGGAR TRI ARGA</span>
+
+                        <h3>
+                            Melestarikan Budaya,
+                            Menginspirasi Negeri.
+                        </h3>
+
+                        <p>
+                            Bersama menjaga dan memperkenalkan
+                            keindahan seni budaya tradisional.
+                        </p>
+                    </div>
                 </div>
-                <p class="od-muted">Periksa bukti DP atau pelunasan sebelum pembayaran diproses.</p>
 
-                @forelse($pembayaranMenunggu as $p)
-                    <article class="od-item">
-                        <div class="od-item-top">
-                            <strong>{{ $p->code }} · {{ $p->customer_name }}</strong>
-                            <span class="od-count">{{ $p->type === 'dp' ? 'DP' : 'Pelunasan' }}</span>
-                        </div>
-                        <div class="od-item-meta">
-                            {{ strtoupper($p->method) }} ·
-                            {{ \Illuminate\Support\Carbon::parse($p->event_date)->format('d/m/Y') }}
-                        </div>
-                        <div class="od-amount">Rp {{ number_format((float) $p->amount, 0, ',', '.') }}</div>
+            </section>
 
-                        <div class="od-item-actions">
-                            @if($p->proof_path)
-                                <a class="od-btn od-btn-light od-btn-small" target="_blank" rel="noopener"
-                                   href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($p->proof_path) }}">
-                                    Lihat Bukti
+            {{-- ACARA MENDATANG --}}
+            <section class="od-columns" style="display:grid;grid-template-columns:1fr;margin-top:22px;">
+
+                <div class="od-panel">
+                    <div class="od-panel-heading">
+                        <h3>Acara Mendatang</h3>
+                    </div>
+
+                    <p class="od-muted">
+                        Pesanan yang DP-nya sudah disetujui.
+                    </p>
+
+                    @forelse($acaraMendatang as $a)
+                        <article class="od-item">
+                            <strong>
+                                {{ $a->package_name }} · {{ $a->customer_name }}
+                            </strong>
+
+                            <div class="od-item-meta">
+                                {{ $a->code }}<br>
+
+                                {{ \Illuminate\Support\Carbon::parse($a->event_date)->format('d M Y') }}
+
+                                {{ $a->event_time ? substr((string)$a->event_time, 0, 5) : '' }}
+
+                                <br>
+                                {{ $a->event_location }}
+                            </div>
+
+                            <div class="od-item-actions">
+                                <a class="od-btn od-btn-navy"
+                                   href="{{ route('owner.pesanan.show', $a->id) }}">
+                                    Kelola Acara
                                 </a>
-                            @elseif($p->method === 'tunai')
-                                <span class="od-muted">Pembayaran tunai diterima dan dicatat oleh Korlap.</span>
-                            @endif
-                            <a class="od-btn od-btn-maroon od-btn-small" href="{{ route('owner.pesanan.show', $p->order_id) }}">
-                                Buka Detail
-                            </a>
+                            </div>
+                        </article>
+                    @empty
+                        <div class="od-empty">
+                            Belum ada acara mendatang.
                         </div>
-                    </article>
-                @empty
-                    <div class="od-empty">Belum ada pembayaran yang menunggu verifikasi.</div>
-                @endforelse
-            </section>
-
-            <section class="od-panel">
-                <div class="od-panel-title">
-                    <h3>Acara Mendatang</h3>
+                    @endforelse
                 </div>
-                <p class="od-muted">Pesanan yang DP-nya sudah disetujui.</p>
 
-                @forelse($acaraMendatang as $a)
-                    <article class="od-item">
-                        <strong>{{ $a->package_name }} · {{ $a->customer_name }}</strong>
-                        <div class="od-item-meta">
-                            {{ $a->code }}<br>
-                            {{ \Illuminate\Support\Carbon::parse($a->event_date)->format('d M Y') }}
-                            {{ $a->event_time ? substr((string)$a->event_time,0,5) : '' }}<br>
-                            {{ $a->event_location }}
-                        </div>
-                        <div class="od-item-actions">
-                            <a class="od-btn od-btn-navy od-btn-small" href="{{ route('owner.pesanan.show', $a->id) }}">
-                                Kelola Acara
-                            </a>
-                        </div>
-                    </article>
-                @empty
-                    <div class="od-empty">Belum ada acara mendatang.</div>
-                @endforelse
             </section>
-        </div>
 
-        <section class="od-quick-actions">
-            <h3>Akses Cepat</h3>
-            <p>Pilih menu untuk melanjutkan pengelolaan sanggar.</p>
-            <div class="od-quick-buttons">
-                <a class="od-btn od-btn-gold" href="{{ route('owner.pesanan.index') }}">Lihat Semua Pesanan</a>
-                <a class="od-btn od-btn-outline" href="{{ route('owner.laporan.index') }}">Laporan Keuangan</a>
-                <a class="od-btn od-btn-outline" href="{{ route('rental.admin.pembayaran') }}">Verifikasi Pembayaran Rental</a>
-            </div>
-        </section>
-    </main>
+            {{-- AKSES CEPAT --}}
+            <section class="od-quick-actions">
+                <h3>Akses Cepat</h3>
+
+                <p>
+                    Pilih menu untuk melanjutkan pengelolaan sanggar.
+                </p>
+
+                <div class="od-quick-buttons">
+                    <a href="{{ route('owner.pesanan.index') }}"
+                       class="od-btn od-btn-gold">
+                        Lihat Semua Pesanan
+                    </a>
+
+                    <a href="{{ route('owner.pembayaran.index') }}"
+                       class="od-btn"
+                       style="background:transparent;color:white;border:1px solid white;">
+                        Verifikasi Pembayaran
+                    </a>
+
+                    <a href="{{ route('owner.laporan.index') }}"
+                       class="od-btn"
+                       style="background:transparent;color:white;border:1px solid white;">
+                        Laporan Keuangan
+                    </a>
+                </div>
+            </section>
+
+        </main>
+    </div>
 </div>
+
 @endsection

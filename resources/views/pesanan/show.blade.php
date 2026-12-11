@@ -1,3 +1,4 @@
+
 @extends('layouts.app')
 
 @section('title', 'Pesanan ' . $order->code . ' - Sanggar Tri Arga')
@@ -59,12 +60,49 @@
 .form-container .scroll-x { overflow-x: auto; }
 .form-container .tabel-pesanan { width: 100%; border-collapse: collapse; }
 .form-container .tabel-pesanan th { background: #4A1216; color: #F5EBD2; }
-.form-container .tabel-pesanan th, .form-container .tabel-pesanan td { padding: 12px; text-align: left; border-bottom: 1px solid #e6d5ae; }
+.form-container .tabel-pesanan th, .form-container .tabel-pesanan td { padding: 12px; text-align: left; border-bottom: 1px solid #e6d5ae; vertical-align: middle; }
 .form-container .pay-info { margin-bottom: 14px; padding: 16px; background: #F5EBD2; border-radius: 10px; }
 .form-container .radio-box > label { display: block; margin-bottom: 6px; font-weight: 700; }
 .form-container .radio-box > input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #d8c29a; border-radius: 10px; }
 .form-container > .back-link { grid-column: span 1; }
-@media (max-width: 700px) { .form-container > .ringkasan-box, .form-container > .back-link { grid-column: 1 / -1; } }
+
+/* Tampilan bukti pembayaran */
+.form-container .bukti-transfer {
+    display: inline-block;
+    text-align: center;
+    text-decoration: none;
+    color: #4A1216;
+    font-size: 13px;
+    font-weight: 700;
+}
+.form-container .bukti-transfer img {
+    display: block;
+    width: 100px;
+    height: 100px;
+    object-fit: cover;
+    border: 2px solid #D4AF37;
+    border-radius: 9px;
+    margin-bottom: 6px;
+}
+.form-container .bukti-pdf {
+    display: inline-block;
+    padding: 10px 14px;
+    color: #4A1216;
+    background: #F5EBD2;
+    border: 1px solid #D4AF37;
+    border-radius: 8px;
+    font-weight: 700;
+    text-decoration: none;
+}
+.form-container .bukti-kosong {
+    color: #888;
+    font-size: 13px;
+}
+
+@media (max-width: 700px) {
+  .form-container > .ringkasan-box, .form-container > .back-link { grid-column: 1 / -1; }
+  .form-container .tabel-pesanan { min-width: 650px; }
+}
 </style>
 @endpush
 
@@ -93,9 +131,11 @@
                     <a href="#" id="batalAlihkan" style="color: inherit; text-decoration: underline;">Tetap di halaman ini</a>
                 </div>
             @endif
+
             @if (session('status'))
                 <div class="pesan-alert sukses">{{ session('status') }}</div>
             @endif
+
             @include('pesan._galat')
 
             <a href="{{ $waUrl }}" target="_blank" rel="noopener" class="btn-wa" id="btnWA">Konfirmasi via WhatsApp</a>
@@ -148,10 +188,19 @@
                 @endif
             </div>
 
+            {{-- Riwayat pembayaran dan bukti transfer --}}
             <div class="ringkasan-box scroll-x">
                 <h4>Riwayat Pembayaran</h4>
                 <table class="tabel-pesanan">
-                    <thead><tr><th>Jenis</th><th>Metode</th><th>Nominal</th><th>Status</th><th>Bukti</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th>Jenis</th>
+                            <th>Metode</th>
+                            <th>Nominal</th>
+                            <th>Status</th>
+                            <th>Bukti Transfer</th>
+                        </tr>
+                    </thead>
                     <tbody>
                         @forelse ($order->payments as $p)
                             <tr>
@@ -159,15 +208,54 @@
                                 <td>{{ \App\Support\Label::metode($p->method) }}</td>
                                 <td>{{ \App\Support\Label::rupiah($p->amount) }}</td>
                                 <td>
-                                    <span class="badge-status pay-{{ $p->status }}">{{ \App\Support\Label::statusBayar($p->status) }}</span>
+                                    <span class="badge-status pay-{{ $p->status }}">
+                                        {{ \App\Support\Label::statusBayar($p->status) }}
+                                    </span>
+
                                     @if ($p->status === 'rejected' && $p->reject_reason)
-                                        <br><small>Alasan: {{ $p->reject_reason }}</small>
+                                        <br>
+                                        <small>Alasan: {{ $p->reject_reason }}</small>
                                     @endif
                                 </td>
-                                <td>@if ($p->proof_url)<a href="{{ $p->proof_url }}" target="_blank" rel="noopener">Lihat</a>@else - @endif</td>
+                                <td>
+                                    @if ($p->proof_path && $p->proof_url)
+                                        @php
+                                            $ekstensi = strtolower(pathinfo($p->proof_path, PATHINFO_EXTENSION));
+                                        @endphp
+
+                                        @if ($ekstensi === 'pdf')
+                                            <a
+                                                href="{{ $p->proof_url }}"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="bukti-pdf"
+                                            >
+                                                Lihat Bukti PDF
+                                            </a>
+                                        @else
+                                            <a
+                                                href="{{ $p->proof_url }}"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="bukti-transfer"
+                                            >
+                                                <img
+                                                    src="{{ $p->proof_url }}"
+                                                    alt="Bukti Transfer {{ $p->type }}"
+                                                    loading="lazy"
+                                                >
+                                                Lihat Bukti
+                                            </a>
+                                        @endif
+                                    @else
+                                        <span class="bukti-kosong">Belum ada bukti</span>
+                                    @endif
+                                </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5">Belum ada pembayaran.</td></tr>
+                            <tr>
+                                <td colspan="5">Belum ada pembayaran.</td>
+                            </tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -249,16 +337,16 @@
 @endsection
 
 @push('scripts')
-    <script>
-        // Nomor tujuan mengikuti metode pembayaran
-        document.querySelectorAll('.pilih-metode').forEach(pilih => {
-            pilih.addEventListener('change', () => {
-                pilih.closest('.radio-box').querySelectorAll('[data-info]')
-                    .forEach(el => el.hidden = el.dataset.info !== pilih.value);
-            });
-            pilih.dispatchEvent(new Event('change'));
+<script>
+    // Nomor tujuan mengikuti metode pembayaran
+    document.querySelectorAll('.pilih-metode').forEach(pilih => {
+        pilih.addEventListener('change', () => {
+            pilih.closest('.radio-box').querySelectorAll('[data-info]')
+                .forEach(el => el.hidden = el.dataset.info !== pilih.value);
         });
-    </script>
+        pilih.dispatchEvent(new Event('change'));
+    });
+</script>
 @endpush
 
 @if (session('baru'))
@@ -276,6 +364,7 @@
                     window.location.href = tujuanWA;
                 }
             }, 1000);
+
             document.getElementById('batalAlihkan').addEventListener('click', e => {
                 e.preventDefault();
                 clearInterval(timer);
