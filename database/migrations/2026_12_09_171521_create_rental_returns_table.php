@@ -8,6 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Tabel ini sudah dibuat oleh database/sql/01_schema.sql; lewati agar `migrate` tidak gagal.
+        if (Schema::hasTable('rental_returns')) {
+            return;
+        }
+
         Schema::create('rental_returns', function (Blueprint $table) {
             $table->id();
 

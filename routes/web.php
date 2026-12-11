@@ -34,24 +34,28 @@ Route::get('/kostum', [KatalogController::class, 'kostum'])
 
 /* =========================================================
    LOGIN, REGISTER, LOGOUT
+   (POST dibatasi 10 permintaan per menit untuk mencegah tebak password)
 ========================================================= */
 
 Route::get('/login', [AuthController::class, 'formLogin'])
     ->name('login');
 
 Route::post('/login', [AuthController::class, 'login'])
+    ->middleware('throttle:10,1')
     ->name('login.proses');
 
 Route::get('/register', [AuthController::class, 'formDaftar'])
     ->name('register');
 
 Route::post('/register', [AuthController::class, 'daftar'])
+    ->middleware('throttle:10,1')
     ->name('register.proses');
 
 Route::get('/login-pekerja', [AuthController::class, 'formLoginPekerja'])
     ->name('login.pekerja');
 
 Route::post('/login-pekerja', [AuthController::class, 'loginPekerja'])
+    ->middleware('throttle:10,1')
     ->name('login.pekerja.proses');
 
 Route::post('/logout', [AuthController::class, 'logout'])
@@ -253,8 +257,9 @@ Route::get('/rental', [RentalController::class, 'index'])
     ->name('rental.katalog');
 
 
-// Semua aktivitas transaksi rental wajib login
-Route::middleware('auth')->group(function () {
+// Semua aktivitas transaksi rental wajib login DAN akun aktif
+// (EnsureWebRole juga memeriksa is_active; 'auth' saja tidak).
+Route::middleware(EnsureWebRole::class . ':customer,owner,korlap,helper,penari,pemusik')->group(function () {
 
     // Menghitung kutipan harga rental
     Route::post('/rental/kutipan', [RentalController::class, 'quote'])
