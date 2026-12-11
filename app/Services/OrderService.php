@@ -108,6 +108,13 @@ class OrderService
             array_map('intval', $data['addon_ids'] ?? [])
         ));
 
+        if (isset($data['dp_amount'])) {
+            $total = (float) $this->calculate((int) $data['package_id'], $addonIds)->total_amount;
+            if ((float) $data['dp_amount'] > $total) {
+                throw new DomainException('Nominal DP tidak boleh melebihi total biaya.');
+            }
+        }
+
         $path = $proof->store('proofs/dp', 'public');
 
         try {
@@ -372,7 +379,7 @@ public function whatsappUrl(Order $order): string
     }
 
     $text[] = 'Total biaya: ' .
-        $this->rupiah($order->total_amount);
+        $this->rupiah((float) $order->total_amount + (float) $order->rentals_total);
 
     $text[] = 'DP: ' . $this->rupiah($dp);
 
@@ -440,8 +447,10 @@ public function whatsappUrl(Order $order): string
 
     public function remaining(Order $order): float
     {
+        // Hanya pembayaran tagihan ACARA; DP/pelunasan rental dihitung terpisah (RentalOrderService).
         $paid = (float) Payment::where('order_id', $order->id)
             ->where('status', 'verified')
+            ->whereNotIn('type', ['rental_dp', 'rental_pelunasan'])
             ->sum('amount');
 
         return max((float) $order->total_amount - $paid, 0);

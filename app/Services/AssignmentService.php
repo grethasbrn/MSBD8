@@ -54,9 +54,42 @@ class AssignmentService
             );
         }
 
+        if ($order->package_id === null) {
+            throw new DomainException(
+                'Pesanan rental tidak membutuhkan penugasan tim lapangan.'
+            );
+        }
+
         if ($order->event_date->toDateString() < now()->toDateString()) {
             throw new DomainException(
                 'Penugasan tidak dapat diubah karena tanggal acara sudah lewat.'
+            );
+        }
+    }
+
+    /**
+     * Tawaran/penugasan aktif tidak boleh melebihi kebutuhan paket + add-on.
+     */
+    private function assertWithinStaffingNeed(Order $order, string $role): void
+    {
+        $order->loadMissing(['package', 'addons']);
+
+        $needed = match ($role) {
+            'penari'  => (int) $order->package->dancers_needed + (int) $order->addons->sum('extra_dancers'),
+            'pemusik' => (int) $order->package->musicians_needed + (int) $order->addons->sum('extra_musicians'),
+            'helper'  => (int) $order->package->helpers_needed,
+            default   => 0,
+        };
+
+        $active = EventAssignment::where('order_id', $order->id)
+            ->where('role', $role)
+            ->whereIn('status', ['ditawarkan', 'diterima'])
+            ->count();
+
+        if ($active >= $needed) {
+            throw new DomainException(
+                "Kebutuhan {$role} untuk acara ini sudah terpenuhi ({$active} dari {$needed}). " .
+                'Batalkan salah satu penugasan jika ingin menggantinya.'
             );
         }
     }
@@ -180,6 +213,8 @@ class AssignmentService
                     'Anggota yang dipilih tidak aktif atau role tidak sesuai.'
                 );
             }
+
+            $this->assertWithinStaffingNeed($order, $role);
 
             $alreadyAssigned = EventAssignment::where('user_id', $staff->id)
                 ->where('event_date', $order->event_date->toDateString())

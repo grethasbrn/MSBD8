@@ -1,304 +1,231 @@
-{{-- Dashboard Penari / Pemusik / Helper (satu view untuk ketiga peran) --}}
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Dashboard {{ $namaPeran }} - Sanggar Tri Arga</title>
-    <style>
-        :root {
-            --maroon: #681d25;
-            --maroon-dark: #4a1219;
-            --maroon-soft: #832a32;
-            --gold: #d4af37;
-            --gold-soft: #f1d47b;
-            --cream: #faf6eb;
-            --sidebar: #fffaf0;
-            --text: #665e54;
-            --muted: #898176;
-            --line: #ede4d4;
-        }
-        * { box-sizing: border-box; }
-        body { margin: 0; font-family: Georgia, "Times New Roman", serif; background: var(--cream); color: var(--text); }
-        a { color: var(--maroon); }
 
-        /* Header */
-        .topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 40px; background: var(--maroon); border-bottom: 3px solid var(--gold); color: #fff; }
-        .brand { display: flex; align-items: center; gap: 14px; }
-        .brand-logo { width: 60px; height: 60px; border-radius: 6px; background: #fff; object-fit: contain; }
-        .brand small { color: var(--gold); letter-spacing: 1px; display: block; }
-        .brand strong { font-size: 24px; letter-spacing: 1px; }
-        .topbar-right { display: flex; align-items: center; gap: 18px; }
-        .user-chip { font-weight: bold; font-size: 18px; display: flex; align-items: center; gap: 8px; }
-        .dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; display: inline-block; }
-        .btn-outline { background: transparent; color: #fff; cursor: pointer; border: 1px solid rgba(255,255,255,.7); border-radius: 8px; padding: 10px 22px; font-family: inherit; font-weight: bold; font-size: 15px; }
-        .btn-outline:hover { background: rgba(255,255,255,.12); }
+@extends('layouts.app')
 
-        /* Layout */
-        .shell { display: flex; min-height: calc(100vh - 92px); }
-        .sidebar { width: 288px; flex-shrink: 0; padding: 36px 19px; border-right: 1px solid var(--line); background: var(--sidebar); }
-        .menu-label { color: #a49a87; font-weight: bold; letter-spacing: 2px; font-size: 14px; margin: 0 0 24px 18px; }
-        .menu-item { display: flex; align-items: center; gap: 16px; padding: 18px; margin-bottom: 8px; border-radius: 12px; color: var(--text); text-decoration: none; font-size: 18px; font-weight: normal; }
-        .menu-item:hover { background: #f5ecda; }
-        .menu-item.active { background: var(--maroon); color: #fff; font-weight: bold; }
-        .content { flex: 1; min-width: 0; padding: 40px 44px; }
-        .content-inner { max-width: 1100px; }
+@section('title', 'Dashboard ' . $namaPeran)
 
-        /* Hero */
-        .hero { background: linear-gradient(135deg, #6a1e26, #832a32); color: #fff; border-radius: 22px; padding: 38px 40px; margin-bottom: 36px; position: relative; overflow: hidden; }
-        .hero .eyebrow { color: var(--gold-soft); letter-spacing: 3px; font-weight: bold; font-size: 14px; margin: 0 0 14px; }
-        .hero h1 { margin: 0 0 12px; font-size: 40px; color: #fff; }
-        .hero p { margin: 0; font-size: 18px; }
-        .hero::after { content: "✦"; position: absolute; right: 80px; top: 50%; transform: translateY(-50%); font-size: 120px; color: rgba(212,175,55,.22); }
+@push('styles')
+<style>
+    .penari-wrap {
+        max-width: 1100px;
+        margin: 35px auto;
+        padding: 0 20px;
+        color: #352633;
+    }
 
-        /* Cards */
-        .section-title { color: var(--maroon-dark); font-size: 30px; margin: 0 0 6px; }
-        .section-sub { color: var(--muted); margin: 0 0 22px; }
-        .card { background: #fff; border-radius: 18px; padding: 28px; box-shadow: 0 4px 14px rgba(104,29,37,.07); border: 1px solid #f3ece0; margin-bottom: 24px; }
-        .card h2, .card h3 { margin: 0 0 14px; color: var(--maroon-dark); }
-        .card h3 { font-size: 22px; }
-        .card h4 { color: var(--maroon-dark); margin: 22px 0 10px; }
-        .muted { color: var(--muted); font-size: 14px; }
-        .event-card { display: flex; flex-direction: column; gap: 6px; }
-        .event-card .code { font-size: 22px; font-weight: bold; color: var(--maroon-dark); }
-        .link-action { color: var(--maroon); font-weight: bold; text-decoration: none; }
-        .link-action:hover { color: var(--gold); }
-        .back-link { color: var(--maroon); text-decoration: none; display: inline-block; margin-bottom: 14px; font-weight: bold; }
-        .back-link:hover { color: var(--gold); }
-        .flash { padding: 14px 18px; background: #e9f5eb; border-left: 4px solid #3f8f55; border-radius: 10px; margin-bottom: 20px; }
-        .flash.error { background: #fbeaea; border-left-color: #b3392f; }
-        .badge { display: inline-block; background: #fbf0cf; color: #8a6a12; font-weight: bold; font-size: 13px; padding: 4px 12px; border-radius: 999px; }
+    .penari-header {
+        background: #682b4b;
+        color: white;
+        padding: 28px;
+        border-radius: 14px;
+        margin-bottom: 25px;
+    }
 
-        /* Table */
-        .table { width: 100%; border-collapse: collapse; }
-        .table th { text-align: left; color: var(--maroon-dark); padding: 12px; }
-        .table td { padding: 16px 12px; border-top: 1px solid var(--line); }
+    .penari-header h1 {
+        margin: 0 0 8px;
+    }
 
-        /* List rows */
-        .row { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-        .row:last-child { border-bottom: 0; }
-        .row form { margin-left: auto; }
+    .penari-card {
+        background: white;
+        border: 1px solid #eadfe6;
+        border-radius: 12px;
+        padding: 22px;
+        margin-bottom: 16px;
+    }
 
-        /* Form */
-        label { display: inline-block; margin-bottom: 6px; font-weight: bold; color: var(--maroon-dark); }
-        .row label { margin-bottom: 0; font-weight: normal; color: var(--text); }
-        select, input[type=text], input[type=number], textarea { padding: 11px 14px; border: 1px solid #e0d5c0; border-radius: 10px; font-family: inherit; font-size: 16px; background: #fff; max-width: 100%; }
-        select:focus, input:focus, textarea:focus { outline: 2px solid var(--gold); border-color: var(--gold); }
-        input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--maroon); margin-right: 8px; vertical-align: middle; }
-        .field { margin-bottom: 18px; }
-        .btn { background: var(--maroon); color: #fff; border: 0; cursor: pointer; padding: 12px 26px; border-radius: 10px; font-family: inherit; font-weight: bold; font-size: 16px; }
-        .btn:hover { background: var(--maroon-dark); }
-        .btn-sm { padding: 8px 16px; font-size: 14px; background: transparent; color: var(--maroon); border: 1px solid var(--maroon); }
-        .btn-sm:hover { background: var(--maroon); color: #fff; }
-        hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
+    .penari-card h3 {
+        color: #682b4b;
+        margin-top: 0;
+    }
 
-        @media (max-width: 900px) {
-            .shell { flex-direction: column; }
-            .sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
-            .content { padding: 24px 18px; }
-            .topbar { padding: 12px 18px; }
-            .hero h1 { font-size: 28px; }
-            .hero::after { display: none; }
-        }
-    
-        /* Tambahan halaman anggota & honorarium */
-        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-bottom: 36px; }
-        .stat { display: flex; align-items: center; gap: 16px; margin: 0; padding: 22px; }
-        .stat .ico { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
-        .stat .lbl { color: var(--muted); font-size: 14px; display: block; margin-bottom: 2px; }
-        .stat .val { color: var(--maroon-dark); font-size: 26px; font-weight: bold; line-height: 1.2; }
-        .ico-a { background: #f5e8e8; color: var(--maroon); }
-        .ico-b { background: #eae9f1; color: #4a4a7a; }
-        .ico-c { background: #e7f0e7; color: #3f8f55; }
-        .ico-d { background: #f7edcf; color: #8a6a12; }
-        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 24px; margin: 14px 0; }
-        .info-grid div { color: var(--text); }
-        .info-grid b { display: block; color: var(--muted); font-size: 13px; font-weight: normal; }
-        .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-        .card-head h3 { margin: 0; }
-        .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
-        .actions form { margin: 0; }
-        .btn-terima { background: #27845b; }
-        .btn-terima:hover { background: #1d6b49; }
-        .btn-tolak { background: #b94040; }
-        .btn-tolak:hover { background: #983131; }
-        .badge-ok { background: #e2f1e6; color: #27693f; }
-        .badge-no { background: #fbeaea; color: #983131; }
-        .empty { color: var(--muted); margin: 0; }
-        .section-title { margin-top: 36px; }
-        .section-title:first-of-type { margin-top: 0; }
-        .section-gap { margin-top: 36px; }
-        th.r, td.r { text-align: right; }
-    </style>
-</head>
-<body>
-    <header class="topbar">
-        <div class="brand">
-            <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar" class="brand-logo" onerror="this.style.display='none'">
-            <div>
-                <small>SANGGAR</small>
-                <strong>TRI ARGA</strong>
-            </div>
+    .penari-info {
+        margin: 8px 0;
+        color: #625761;
+    }
+
+    .penari-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 18px;
+    }
+
+    .penari-actions button {
+        border: 0;
+        padding: 10px 20px;
+        border-radius: 7px;
+        cursor: pointer;
+        color: white;
+    }
+
+    .btn-terima {
+        background: #27845b;
+    }
+
+    .btn-tolak {
+        background: #b94040;
+    }
+
+    .penari-status {
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 20px;
+        background: #f2e8ef;
+        color: #682b4b;
+        font-size: 13px;
+    }
+
+    .penari-empty {
+        color: #777;
+        padding: 15px 0;
+    }
+</style>
+@endpush
+
+@section('content')
+<div class="penari-wrap">
+
+    <div class="penari-header">
+        <h1>Halo, {{ auth()->user()->name }}!</h1>
+        <p>Selamat datang di Dashboard {{ $namaPeran }} Tri Arga Dance Company.</p>
+        <p>Periksa tawaran tugas dan jadwal acara Anda di sini.</p>
+        @if(auth()->user()->role === 'helper')
+            <p><a href="{{ route('helper.logistik.index') }}">Kelola Logistik Acara (pinjam &amp; kembalikan barang) →</a></p>
+        @endif
+    </div>
+
+    @if(session('status'))
+        <div class="penari-card">
+            {{ session('status') }}
         </div>
-        <div class="topbar-right">
-            <span class="user-chip"><i class="dot"></i> {{ auth()->user()->name }}</span>
-            @if(\Illuminate\Support\Facades\Route::has('logout'))
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-                    <button type="submit" class="btn-outline">Keluar</button>
-                </form>
+    @endif
+
+    @if($errors->any())
+        <div class="penari-card">
+            {{ $errors->first() }}
+        </div>
+    @endif
+
+    <div class="penari-card">
+        <h3>Ringkasan Aktivitas</h3>
+        <p class="penari-info"><strong>Jadwal mendatang:</strong> {{ $jadwalMendatang->count() }} acara</p>
+        <p class="penari-info"><strong>Presensi tercatat:</strong> {{ $jumlahHadir }} tugas</p>
+        <p class="penari-info"><strong>Menunggu presensi:</strong> {{ $jumlahBelumPresensi }} tugas</p>
+        <p class="penari-info"><strong>Total honorarium diterima:</strong> Rp{{ number_format($totalHonorDiterima, 0, ',', '.') }}</p>
+    </div>
+
+    <h2>Jadwal Acara Mendatang</h2>
+    @forelse($jadwalMendatang as $jadwal)
+        <div class="penari-card">
+            <h3>{{ $jadwal->order->code }}</h3>
+            <p class="penari-info"><strong>Tanggal:</strong> {{ $jadwal->event_date?->format('d-m-Y') ?? $jadwal->order->event_date?->format('d-m-Y') }}</p>
+            <p class="penari-info"><strong>Waktu:</strong> {{ $jadwal->order->event_time ?: '-' }}</p>
+            <p class="penari-info"><strong>Lokasi:</strong> {{ $jadwal->order->event_location ?: '-' }}</p>
+            <p class="penari-info"><strong>Paket:</strong> {{ $jadwal->order->package->name ?? 'Rental' }}</p>
+            @if($jadwal->instrument)
+                <p class="penari-info"><strong>Instrumen:</strong> {{ $jadwal->instrument }}</p>
             @endif
         </div>
-    </header>
+    @empty
+        <div class="penari-card"><p class="penari-empty">Belum ada jadwal acara mendatang.</p></div>
+    @endforelse
 
-    <div class="shell">
-        <aside class="sidebar">
-            <p class="menu-label">MENU UTAMA</p>
-            <a href="{{ url('/dashboard/' . strtolower($namaPeran)) }}" class="menu-item active"><span>▦</span> Dashboard</a>
-            <a href="#jadwal" class="menu-item"><span>▤</span> Jadwal Acara</a>
-            <a href="#tawaran" class="menu-item"><span>♪</span> Tawaran Tugas</a>
-            <a href="#riwayat" class="menu-item"><span>◷</span> Riwayat Tugas</a>
-        </aside>
+    <h2>Tawaran Tugas</h2>
 
-        <main class="content">
-            <div class="content-inner">
+    @forelse($tawaran as $item)
+        <div class="penari-card">
+            <h3>{{ $item->order->code }}</h3>
 
-                <section class="hero">
-                    <p class="eyebrow">PANEL {{ strtoupper($namaPeran) }}</p>
-                    <h1>Halo, {{ auth()->user()->name }}!</h1>
-                    <p>Selamat datang di Dashboard {{ $namaPeran }} Tri Arga Dance Company.</p>
-                    <p>Periksa tawaran tugas dan jadwal acara Anda di sini.</p>
-                </section>
+            <p class="penari-info">
+                <strong>Tanggal:</strong>
+                {{ $item->order->event_date->format('d-m-Y') }}
+            </p>
 
-                @if(session('status'))
-                    <p class="flash">{{ session('status') }}</p>
-                @endif
+            <p class="penari-info">
+                <strong>Waktu:</strong>
+                {{ $item->order->event_time }}
+            </p>
 
-                @if($errors->any())
-                    <p class="flash error">{{ $errors->first() }}</p>
-                @endif
+            <p class="penari-info">
+                <strong>Lokasi:</strong>
+                {{ $item->order->event_location }}
+            </p>
 
-                <h2 class="section-title">Ringkasan Aktivitas</h2>
-                <p class="section-sub">Pantau tugas dan honorarium Anda.</p>
+            <p class="penari-info">
+                <strong>Pelanggan:</strong>
+                {{ $item->order->customer->name ?? '-' }}
+            </p>
 
-                <div class="stats">
-                    <div class="card stat">
-                        <span class="ico ico-a">▦</span>
-                        <div>
-                            <span class="lbl">Jadwal mendatang</span>
-                            <span class="val">{{ $jadwalMendatang->count() }} <small class="muted">acara</small></span>
-                        </div>
-                    </div>
-                    <div class="card stat">
-                        <span class="ico ico-c">✓</span>
-                        <div>
-                            <span class="lbl">Presensi tercatat</span>
-                            <span class="val">{{ $jumlahHadir }} <small class="muted">tugas</small></span>
-                        </div>
-                    </div>
-                    <div class="card stat">
-                        <span class="ico ico-b">◷</span>
-                        <div>
-                            <span class="lbl">Menunggu presensi</span>
-                            <span class="val">{{ $jumlahBelumPresensi }} <small class="muted">tugas</small></span>
-                        </div>
-                    </div>
-                    <div class="card stat">
-                        <span class="ico ico-d">Rp</span>
-                        <div>
-                            <span class="lbl">Total honorarium diterima</span>
-                            <span class="val">Rp{{ number_format($totalHonorDiterima, 0, ',', '.') }}</span>
-                        </div>
-                    </div>
-                </div>
+            <p class="penari-info">
+                <strong>Paket:</strong>
+                {{ $item->order->package->name ?? '-' }}
+            </p>
 
-                {{-- JADWAL MENDATANG --}}
-                <h2 class="section-title" id="jadwal">Jadwal Acara Mendatang</h2>
-                <p class="section-sub">Acara yang sudah Anda terima.</p>
+            <p class="penari-info">
+                <strong>Peran:</strong> {{ $namaPeran }}
+            </p>
 
-                @forelse($jadwalMendatang as $jadwal)
-                    <section class="card">
-                        <div class="card-head">
-                            <h3>{{ $jadwal->order->code }}</h3>
-                            <span class="badge">{{ $jadwal->order->package->name ?? 'Rental' }}</span>
-                        </div>
-                        <div class="info-grid">
-                            <div><b>Tanggal</b>{{ $jadwal->event_date?->format('d-m-Y') ?? $jadwal->order->event_date?->format('d-m-Y') }}</div>
-                            <div><b>Waktu</b>{{ $jadwal->order->event_time ?: '-' }}</div>
-                            <div><b>Lokasi</b>{{ $jadwal->order->event_location ?: '-' }}</div>
-                            @if($jadwal->instrument)
-                                <div><b>Instrumen</b>{{ $jadwal->instrument }}</div>
-                            @endif
-                        </div>
-                    </section>
-                @empty
-                    <section class="card"><p class="empty">Belum ada jadwal acara mendatang.</p></section>
-                @endforelse
+            <span class="penari-status">Menunggu respons</span>
 
-                {{-- TAWARAN TUGAS --}}
-                <h2 class="section-title section-gap" id="tawaran">Tawaran Tugas</h2>
-                <p class="section-sub">Terima atau tolak tugas yang ditawarkan Korlap.</p>
+            <div class="penari-actions">
+                <form method="POST"
+                    action="{{ route($item->role . '.tugas.respond', $item->id) }}">
+                    @csrf
+                    <input type="hidden" name="action" value="accept">
+                    <button type="submit" class="btn-terima">
+                        Terima
+                    </button>
+                </form>
 
-                @forelse($tawaran as $item)
-                    <section class="card">
-                        <div class="card-head">
-                            <h3>{{ $item->order->code }}</h3>
-                            <span class="badge">Menunggu respons</span>
-                        </div>
-                        <div class="info-grid">
-                            <div><b>Tanggal</b>{{ $item->order->event_date->format('d-m-Y') }}</div>
-                            <div><b>Waktu</b>{{ $item->order->event_time }}</div>
-                            <div><b>Lokasi</b>{{ $item->order->event_location }}</div>
-                            <div><b>Pelanggan</b>{{ $item->order->customer->name ?? '-' }}</div>
-                            <div><b>Paket</b>{{ $item->order->package->name ?? '-' }}</div>
-                            <div><b>Peran</b>{{ $namaPeran }}</div>
-                        </div>
-
-                        <div class="actions">
-                            <form method="POST" action="{{ route($item->role . '.tugas.respond', $item->id) }}">
-                                @csrf
-                                <input type="hidden" name="action" value="accept">
-                                <button type="submit" class="btn btn-terima">Terima</button>
-                            </form>
-
-                            <form method="POST" action="{{ route($item->role . '.tugas.respond', $item->id) }}">
-                                @csrf
-                                <input type="hidden" name="action" value="reject">
-                                <button type="submit" class="btn btn-tolak">Tolak</button>
-                            </form>
-                        </div>
-                    </section>
-                @empty
-                    <section class="card"><p class="empty">Belum ada tawaran tugas untuk Anda.</p></section>
-                @endforelse
-
-                {{-- RIWAYAT TUGAS --}}
-                <h2 class="section-title section-gap" id="riwayat">Riwayat Tugas</h2>
-                <p class="section-sub">Semua tugas yang pernah Anda terima.</p>
-
-                @forelse($tugasSaya as $item)
-                    <section class="card">
-                        <div class="card-head">
-                            <h3>{{ $item->order->code }}</h3>
-                            <span class="badge">{{ ucfirst($item->status) }}</span>
-                        </div>
-                        <div class="info-grid">
-                            <div><b>Tanggal</b>{{ $item->order->event_date->format('d-m-Y') }}</div>
-                            <div><b>Lokasi</b>{{ $item->order->event_location }}</div>
-                            @if($item->instrument)
-                                <div><b>Instrumen</b>{{ $item->instrument }}</div>
-                            @endif
-                            <div><b>Presensi</b>{{ $item->attended_at ? 'Hadir (' . $item->attended_at->format('d-m-Y H:i') . ')' : 'Belum tercatat' }}</div>
-                            <div><b>Honorarium</b>{{ $item->honorarium ? 'Rp' . number_format((float) $item->honorarium->amount, 0, ',', '.') . ' (sudah dicairkan)' : 'Belum dicairkan' }}</div>
-                        </div>
-                    </section>
-                @empty
-                    <section class="card"><p class="empty">Belum ada riwayat tugas.</p></section>
-                @endforelse
-
+                <form method="POST"
+                    action="{{ route($item->role . '.tugas.respond', $item->id) }}">
+                    @csrf
+                    <input type="hidden" name="action" value="reject">
+                    <button type="submit" class="btn-tolak">
+                        Tolak
+                    </button>
+                </form>
             </div>
-        </main>
-    </div>
-</body>
-</html>
+        </div>
+    @empty
+        <div class="penari-card">
+            <p class="penari-empty">
+                Belum ada tawaran tugas untuk Anda.
+            </p>
+        </div>
+    @endforelse
+
+    <h2 style="margin-top: 35px;">Riwayat Tugas</h2>
+
+    @forelse($tugasSaya as $item)
+        <div class="penari-card">
+            <h3>{{ $item->order->code }}</h3>
+
+            <p class="penari-info">
+                <strong>Tanggal:</strong>
+                {{ $item->order->event_date->format('d-m-Y') }}
+            </p>
+
+            <p class="penari-info">
+                <strong>Lokasi:</strong>
+                {{ $item->order->event_location }}
+            </p>
+
+            <p class="penari-info">
+                <strong>Status:</strong>
+                <span class="penari-status">
+                    {{ ucfirst($item->status) }}
+                </span>
+            </p>
+            @if($item->instrument)
+                <p class="penari-info"><strong>Instrumen:</strong> {{ $item->instrument }}</p>
+            @endif
+            <p class="penari-info"><strong>Presensi:</strong> {{ $item->attended_at ? 'Hadir (' . $item->attended_at->format('d-m-Y H:i') . ')' : 'Belum tercatat' }}</p>
+            <p class="penari-info"><strong>Honorarium:</strong> {{ $item->honorarium ? 'Rp' . number_format((float) $item->honorarium->amount, 0, ',', '.') . ' (sudah dicairkan)' : 'Belum dicairkan' }}</p>
+        </div>
+    @empty
+        <div class="penari-card">
+            <p class="penari-empty">Belum ada riwayat tugas.</p>
+        </div>
+    @endforelse
+
+</div>
+@endsection

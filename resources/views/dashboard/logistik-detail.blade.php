@@ -18,6 +18,17 @@
 
     <h1>Logistik Acara {{ $order->code }}</h1>
 
+    @if(session('success'))
+        <div class="panel" style="border-left:4px solid #2e7d32;">{{ session('success') }}</div>
+    @endif
+    @if($errors->any())
+        <div class="panel" style="border-left:4px solid #c62828;">
+            @foreach($errors->all() as $galat)
+                <div>{{ $galat }}</div>
+            @endforeach
+        </div>
+    @endif
+
     <div class="panel">
         <h3>Informasi Acara</h3>
         <p>Tanggal: {{ $order->event_date?->format('d-m-Y') }}</p>

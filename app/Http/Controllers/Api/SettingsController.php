@@ -19,6 +19,8 @@ class SettingsController extends Controller
         'bank_account_number' => 'string|max:60',
         'bank_account_name'   => 'string|max:100',
         'qris_url'            => 'nullable|string|max:500',
+        'rental_dp_percent'        => 'numeric|min:1|max:100',
+        'max_rental_units_per_day' => 'integer|min:1|max:1000',
     ];
 
     public function index(): JsonResponse
