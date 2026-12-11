@@ -9,14 +9,28 @@ use Illuminate\Support\Facades\Storage;
 class Payment extends Model
 {
     public $timestamps = false;
-    protected $guarded = [];
-    protected $appends = ['proof_url'];
-    protected $casts = ['amount' => 'float', 'verified_at' => 'datetime', 'created_at' => 'datetime'];
 
-    public function order(): BelongsTo { return $this->belongsTo(Order::class); }
+    protected $guarded = [];
+
+    protected $appends = ['proof_url'];
+
+    protected $casts = [
+        'amount' => 'float',
+        'verified_at' => 'datetime',
+        'created_at' => 'datetime',
+    ];
+
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
+    }
 
     public function getProofUrlAttribute(): ?string
     {
-        return $this->proof_path ? Storage::disk('public')->url($this->proof_path) : null;
+        if (!$this->proof_path) {
+            return null;
+        }
+
+        return Storage::disk('public')->url($this->proof_path);
     }
 }

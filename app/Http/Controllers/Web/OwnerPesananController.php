@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Addon;
-use App\Models\Order;
 use App\Models\Package;
 use App\Services\OrderService;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -39,6 +39,47 @@ class OwnerPesananController extends Controller
             'packages',
             'addons'
         ));
+    }
+
+    /**
+     * Menghitung harga paket, add-on, total, dan minimal DP.
+     */
+    public function quote(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'package_id' => [
+                'required',
+                'integer',
+                Rule::exists('packages', 'id')
+                    ->where('is_active', true),
+            ],
+
+            'addon_ids' => [
+                'nullable',
+                'array',
+            ],
+
+            'addon_ids.*' => [
+                'integer',
+                'distinct',
+                Rule::exists('addons', 'id')
+                    ->where('is_active', true),
+            ],
+
+            'event_date' => [
+                'nullable',
+                'date',
+                'after_or_equal:today',
+            ],
+        ]);
+
+        $result = $this->orders->quote(
+            (int) $validated['package_id'],
+            $validated['addon_ids'] ?? [],
+            $validated['event_date'] ?? null
+        );
+
+        return response()->json($result);
     }
 
     /**
@@ -109,7 +150,7 @@ class OwnerPesananController extends Controller
 
             'payment_method' => [
                 'required',
-                Rule::in(['tunai', 'transfer', 'qris', 'ewallet']),
+                Rule::in(['tunai', 'transfer', 'ewallet']),
             ],
 
             'proof' => [
@@ -152,6 +193,7 @@ class OwnerPesananController extends Controller
             throw ValidationException::withMessages([
                 'pesanan' => $e->getMessage(),
             ]);
+
         } catch (Throwable $e) {
             report($e);
 
