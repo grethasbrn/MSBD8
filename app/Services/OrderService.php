@@ -857,6 +857,7 @@ if ($order->lunas_at !== null) {
 public function disburseHonor(Order $order, User $owner): object
 {
     return Tx::run($owner, function () use ($order, $owner) {
+        // Kunci pesanan agar dua proses pencairan tidak berjalan bersamaan.
         $lockedOrder = Order::whereKey($order->id)
             ->lockForUpdate()
             ->firstOrFail();
@@ -865,7 +866,8 @@ public function disburseHonor(Order $order, User $owner): object
             throw new DomainException('Tanggal acara belum tersedia.');
         }
 
-        $tanggalAcara = \Carbon\Carbon::parse($lockedOrder->event_date)->startOfDay();
+        $tanggalAcara = \Carbon\Carbon::parse($lockedOrder->event_date)
+            ->startOfDay();
 
         if (now('Asia/Jakarta')->startOfDay()->lt($tanggalAcara)) {
             throw new DomainException(
@@ -873,25 +875,57 @@ public function disburseHonor(Order $order, User $owner): object
             );
         }
 
+        /*
+         * Catat penerima yang BELUM mempunyai honorarium sebelum function SQL
+         * dijalankan. Daftar ini dipakai agar notifikasi hanya dikirim kepada
+         * anggota yang benar-benar baru dicairkan pada proses ini.
+         *
+         * Jangan mengambil seluruh honorarium pesanan, karena itu akan membuat
+         * anggota yang sudah dibayar menerima notifikasi berulang.
+         */
+        $unpaidAssignments = DB::table('event_assignments as ea')
+            ->where('ea.order_id', $lockedOrder->id)
+            ->where('ea.status', 'diterima')
+            ->whereNotNull('ea.attended_at')
+            ->whereNotExists(function ($query) {
+                $query->select(DB::raw(1))
+                    ->from('honorariums as h')
+                    ->whereColumn('h.assignment_id', 'ea.id');
+            })
+            ->select('ea.id as assignment_id', 'ea.user_id')
+            ->get();
+
+        // Function database tetap menjadi sumber aturan dan proses pencairan.
         $summary = DB::selectOne(
             'select * from fn_cairkan_honor(?, ?)',
             [$lockedOrder->id, $owner->id]
         );
 
-        $rows = DB::table('honorariums as h')
-            ->join('event_assignments as ea', 'ea.id', '=', 'h.assignment_id')
-            ->where('ea.order_id', $lockedOrder->id)
-            ->select('ea.user_id', 'h.amount')
-            ->get();
+        // Ambil hanya honorarium yang baru dibuat dari assignment yang tadi belum dibayar.
+        if ($unpaidAssignments->isNotEmpty()) {
+            $newHonorariums = DB::table('honorariums as h')
+                ->join(
+                    'event_assignments as ea',
+                    'ea.id',
+                    '=',
+                    'h.assignment_id'
+                )
+                ->whereIn(
+                    'h.assignment_id',
+                    $unpaidAssignments->pluck('assignment_id')->all()
+                )
+                ->select('ea.user_id', 'h.amount')
+                ->get();
 
-        foreach ($rows as $r) {
-            Notifier::to(
-                $r->user_id,
-                'Honor dicairkan',
-                "Honor {$this->rupiah($r->amount)} untuk acara {$lockedOrder->code} sudah dicairkan.",
-                'honor_paid',
-                $lockedOrder->id
-            );
+            foreach ($newHonorariums as $recipient) {
+                Notifier::to(
+                    $recipient->user_id,
+                    'Honor dicairkan',
+                    "Honor {$this->rupiah($recipient->amount)} untuk acara {$lockedOrder->code} sudah dicairkan.",
+                    'honor_paid',
+                    $lockedOrder->id
+                );
+            }
         }
 
         return $summary;

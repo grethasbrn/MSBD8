@@ -1,264 +1,677 @@
-{{-- Halaman Honorarium (Owner) --}}
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Honorarium - Sanggar Tri Arga</title>
-    <style>
-        :root {
-            --maroon: #681d25;
-            --maroon-dark: #4a1219;
-            --maroon-soft: #832a32;
-            --gold: #d4af37;
-            --gold-soft: #f1d47b;
-            --cream: #faf6eb;
-            --sidebar: #fffaf0;
-            --text: #665e54;
-            --muted: #898176;
-            --line: #ede4d4;
+
+@extends('layouts.app')
+
+@section('title', 'Honorarium Anggota - Owner')
+
+@push('styles')
+<style>
+    :root {
+        --honor-maroon: #681d25;
+        --honor-dark: #4a1219;
+        --honor-gold: #d4af37;
+        --honor-cream: #faf6eb;
+        --honor-text: #665e54;
+        --honor-muted: #898176;
+        --honor-line: #ede4d4;
+    }
+
+    .honor-page {
+        width: 100%;
+        max-width: 1400px;
+        margin: 0 auto;
+        color: var(--honor-text);
+    }
+
+    .honor-page * {
+        box-sizing: border-box;
+    }
+
+    .honor-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 22px;
+        color: var(--honor-maroon);
+        font-weight: 700;
+        text-decoration: none;
+        font-size: 14px;
+    }
+
+    .honor-back:hover {
+        color: var(--honor-gold);
+    }
+
+    .honor-hero {
+        position: relative;
+        overflow: hidden;
+        padding: 34px 38px;
+        margin-bottom: 26px;
+        border-radius: 18px;
+        color: white;
+        background: linear-gradient(125deg, #4a1219, #832a32);
+    }
+
+    .honor-hero::after {
+        content: "✦";
+        position: absolute;
+        right: 45px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: rgba(212,175,55,.2);
+        font-size: 110px;
+        pointer-events: none;
+    }
+
+    .honor-eyebrow {
+        margin: 0 0 10px;
+        color: #f1d47b;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 2px;
+    }
+
+    .honor-hero h1 {
+        margin: 0 0 9px;
+        color: #fff;
+        font-size: 30px;
+        font-weight: 700;
+    }
+
+    .honor-hero p {
+        margin: 0;
+        color: rgba(255,255,255,.85);
+        font-size: 14px;
+    }
+
+    .honor-flash {
+        padding: 14px 18px;
+        margin-bottom: 20px;
+        border-radius: 10px;
+        background: #e9f5eb;
+        border-left: 4px solid #3f8f55;
+        color: #27693f;
+        font-size: 14px;
+    }
+
+    .honor-flash.error {
+        background: #fbeaea;
+        border-left-color: #b3392f;
+        color: #983131;
+    }
+
+    .honor-hint {
+        padding: 15px 18px;
+        margin-bottom: 22px;
+        border-left: 4px solid var(--honor-gold);
+        border-radius: 10px;
+        background: #fff8e1;
+        color: #665522;
+        font-size: 14px;
+        line-height: 1.7;
+    }
+
+    .honor-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 18px;
+        margin-bottom: 25px;
+    }
+
+    .honor-stat {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        min-width: 0;
+        padding: 21px;
+        background: #fff;
+        border: 1px solid #f0e8dc;
+        border-radius: 15px;
+        box-shadow: 0 3px 12px rgba(104,29,37,.05);
+    }
+
+    .honor-stat-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        flex-shrink: 0;
+        border-radius: 13px;
+        font-size: 21px;
+    }
+
+    .honor-icon-maroon {
+        color: var(--honor-maroon);
+        background: #f5e8e8;
+    }
+
+    .honor-icon-gold {
+        color: #8a6a12;
+        background: #f7edcf;
+    }
+
+    .honor-icon-green {
+        color: #27693f;
+        background: #e2f1e6;
+    }
+
+    .honor-stat-label {
+        display: block;
+        margin-bottom: 5px;
+        color: var(--honor-muted);
+        font-size: 12px;
+    }
+
+    .honor-stat-value {
+        display: block;
+        color: var(--honor-dark);
+        font-size: 23px;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+
+    .honor-card {
+        overflow: hidden;
+        margin-bottom: 22px;
+        background: #fff;
+        border: 1px solid #f0e8dc;
+        border-radius: 16px;
+        box-shadow: 0 3px 14px rgba(104,29,37,.05);
+    }
+
+    .honor-card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 22px 25px;
+        border-bottom: 1px solid var(--honor-line);
+    }
+
+    .honor-card-header h3 {
+        margin: 0 0 5px;
+        color: var(--honor-dark);
+        font-size: 19px;
+        font-weight: 800;
+    }
+
+    .honor-card-header p {
+        margin: 0;
+        color: var(--honor-muted);
+        font-size: 13px;
+    }
+
+    .honor-count {
+        padding: 7px 13px;
+        border-radius: 30px;
+        background: #f7edcf;
+        color: #8a6a12;
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .honor-table-wrapper {
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    .honor-table {
+        width: 100%;
+        min-width: 950px;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+
+    .honor-table thead {
+        background: #fcf9f2;
+    }
+
+    .honor-table th {
+        padding: 15px 17px;
+        color: var(--honor-dark);
+        text-align: left;
+        white-space: nowrap;
+        font-size: 12px;
+        font-weight: 800;
+    }
+
+    .honor-table td {
+        padding: 17px;
+        border-top: 1px solid #f0e8dc;
+        vertical-align: middle;
+    }
+
+    .honor-table tbody tr:hover {
+        background: #fdfbf7;
+    }
+
+    .honor-name {
+        display: block;
+        color: var(--honor-dark);
+        font-weight: 800;
+        font-size: 14px;
+    }
+
+    .honor-role {
+        display: inline-block;
+        padding: 5px 10px;
+        border-radius: 20px;
+        background: #f5e8e8;
+        color: var(--honor-maroon);
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .honor-amount {
+        color: var(--honor-dark);
+        font-weight: 800;
+        white-space: nowrap;
+    }
+
+    .honor-badge {
+        display: inline-block;
+        padding: 6px 11px;
+        border-radius: 30px;
+        font-size: 11px;
+        font-weight: 800;
+        white-space: nowrap;
+    }
+
+    .honor-badge-ok {
+        background: #e2f1e6;
+        color: #27693f;
+    }
+
+    .honor-badge-ready {
+        background: #fbf0cf;
+        color: #8a6a12;
+    }
+
+    .honor-badge-wait {
+        background: #fbeaea;
+        color: #983131;
+    }
+
+    .honor-btn {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 21px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--honor-maroon);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 800;
+        text-decoration: none;
+        cursor: pointer;
+        transition: .2s;
+    }
+
+    .honor-btn:hover {
+        background: var(--honor-dark);
+        color: #fff;
+    }
+
+    .honor-btn-small {
+        padding: 7px 12px;
+        border: 1px solid var(--honor-maroon);
+        background: transparent;
+        color: var(--honor-maroon);
+        font-size: 11px;
+    }
+
+    .honor-btn-small:hover {
+        background: var(--honor-maroon);
+        color: #fff;
+    }
+
+    .honor-btn-pay {
+        padding: 13px 23px;
+        background: #27845b;
+    }
+
+    .honor-btn-pay:hover {
+        background: #1d6b49;
+    }
+
+    .honor-inline-form {
+        display: inline;
+        margin-left: 7px;
+    }
+
+    .honor-payment-area {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        padding: 20px 25px;
+        background: #fcfaf6;
+        border-top: 1px solid var(--honor-line);
+    }
+
+    .honor-payment-info {
+        color: var(--honor-muted);
+        font-size: 13px;
+    }
+
+    .honor-empty {
+        padding: 38px 20px !important;
+        color: var(--honor-muted);
+        text-align: center;
+    }
+
+    .honor-empty-icon {
+        display: block;
+        margin-bottom: 10px;
+        font-size: 28px;
+    }
+
+    @media(max-width: 900px) {
+        .honor-stats {
+            grid-template-columns: 1fr 1fr;
         }
-        * { box-sizing: border-box; }
-        body { margin: 0; font-family: Georgia, "Times New Roman", serif; background: var(--cream); color: var(--text); }
-        a { color: var(--maroon); }
+    }
 
-        /* Header */
-        .topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 40px; background: var(--maroon); border-bottom: 3px solid var(--gold); color: #fff; }
-        .brand { display: flex; align-items: center; gap: 14px; }
-        .brand-logo { width: 60px; height: 60px; border-radius: 6px; background: #fff; object-fit: contain; }
-        .brand small { color: var(--gold); letter-spacing: 1px; display: block; }
-        .brand strong { font-size: 24px; letter-spacing: 1px; }
-        .topbar-right { display: flex; align-items: center; gap: 18px; }
-        .user-chip { font-weight: bold; font-size: 18px; display: flex; align-items: center; gap: 8px; }
-        .dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; display: inline-block; }
-        .btn-outline { background: transparent; color: #fff; cursor: pointer; border: 1px solid rgba(255,255,255,.7); border-radius: 8px; padding: 10px 22px; font-family: inherit; font-weight: bold; font-size: 15px; }
-        .btn-outline:hover { background: rgba(255,255,255,.12); }
-
-        /* Layout */
-        .shell { display: flex; min-height: calc(100vh - 92px); }
-        .sidebar { width: 288px; flex-shrink: 0; padding: 36px 19px; border-right: 1px solid var(--line); background: var(--sidebar); }
-        .menu-label { color: #a49a87; font-weight: bold; letter-spacing: 2px; font-size: 14px; margin: 0 0 24px 18px; }
-        .menu-item { display: flex; align-items: center; gap: 16px; padding: 18px; margin-bottom: 8px; border-radius: 12px; color: var(--text); text-decoration: none; font-size: 18px; font-weight: normal; }
-        .menu-item:hover { background: #f5ecda; }
-        .menu-item.active { background: var(--maroon); color: #fff; font-weight: bold; }
-        .content { flex: 1; min-width: 0; padding: 40px 44px; }
-        .content-inner { max-width: 1100px; }
-
-        /* Hero */
-        .hero { background: linear-gradient(135deg, #6a1e26, #832a32); color: #fff; border-radius: 22px; padding: 38px 40px; margin-bottom: 36px; position: relative; overflow: hidden; }
-        .hero .eyebrow { color: var(--gold-soft); letter-spacing: 3px; font-weight: bold; font-size: 14px; margin: 0 0 14px; }
-        .hero h1 { margin: 0 0 12px; font-size: 40px; color: #fff; }
-        .hero p { margin: 0; font-size: 18px; }
-        .hero::after { content: "✦"; position: absolute; right: 80px; top: 50%; transform: translateY(-50%); font-size: 120px; color: rgba(212,175,55,.22); }
-
-        /* Cards */
-        .section-title { color: var(--maroon-dark); font-size: 30px; margin: 0 0 6px; }
-        .section-sub { color: var(--muted); margin: 0 0 22px; }
-        .card { background: #fff; border-radius: 18px; padding: 28px; box-shadow: 0 4px 14px rgba(104,29,37,.07); border: 1px solid #f3ece0; margin-bottom: 24px; }
-        .card h2, .card h3 { margin: 0 0 14px; color: var(--maroon-dark); }
-        .card h3 { font-size: 22px; }
-        .card h4 { color: var(--maroon-dark); margin: 22px 0 10px; }
-        .muted { color: var(--muted); font-size: 14px; }
-        .event-card { display: flex; flex-direction: column; gap: 6px; }
-        .event-card .code { font-size: 22px; font-weight: bold; color: var(--maroon-dark); }
-        .link-action { color: var(--maroon); font-weight: bold; text-decoration: none; }
-        .link-action:hover { color: var(--gold); }
-        .back-link { color: var(--maroon); text-decoration: none; display: inline-block; margin-bottom: 14px; font-weight: bold; }
-        .back-link:hover { color: var(--gold); }
-        .flash { padding: 14px 18px; background: #e9f5eb; border-left: 4px solid #3f8f55; border-radius: 10px; margin-bottom: 20px; }
-        .flash.error { background: #fbeaea; border-left-color: #b3392f; }
-        .badge { display: inline-block; background: #fbf0cf; color: #8a6a12; font-weight: bold; font-size: 13px; padding: 4px 12px; border-radius: 999px; }
-
-        /* Table */
-        .table { width: 100%; border-collapse: collapse; }
-        .table th { text-align: left; color: var(--maroon-dark); padding: 12px; }
-        .table td { padding: 16px 12px; border-top: 1px solid var(--line); }
-
-        /* List rows */
-        .row { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-        .row:last-child { border-bottom: 0; }
-        .row form { margin-left: auto; }
-
-        /* Form */
-        label { display: inline-block; margin-bottom: 6px; font-weight: bold; color: var(--maroon-dark); }
-        .row label { margin-bottom: 0; font-weight: normal; color: var(--text); }
-        select, input[type=text], input[type=number], textarea { padding: 11px 14px; border: 1px solid #e0d5c0; border-radius: 10px; font-family: inherit; font-size: 16px; background: #fff; max-width: 100%; }
-        select:focus, input:focus, textarea:focus { outline: 2px solid var(--gold); border-color: var(--gold); }
-        input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--maroon); margin-right: 8px; vertical-align: middle; }
-        .field { margin-bottom: 18px; }
-        .btn { background: var(--maroon); color: #fff; border: 0; cursor: pointer; padding: 12px 26px; border-radius: 10px; font-family: inherit; font-weight: bold; font-size: 16px; }
-        .btn:hover { background: var(--maroon-dark); }
-        .btn-sm { padding: 8px 16px; font-size: 14px; background: transparent; color: var(--maroon); border: 1px solid var(--maroon); }
-        .btn-sm:hover { background: var(--maroon); color: #fff; }
-        hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
-
-        @media (max-width: 900px) {
-            .shell { flex-direction: column; }
-            .sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
-            .content { padding: 24px 18px; }
-            .topbar { padding: 12px 18px; }
-            .hero h1 { font-size: 28px; }
-            .hero::after { display: none; }
+    @media(max-width: 600px) {
+        .honor-hero {
+            padding: 25px 22px;
         }
-    
-        /* Tambahan halaman anggota & honorarium */
-        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-bottom: 36px; }
-        .stat { display: flex; align-items: center; gap: 16px; margin: 0; padding: 22px; }
-        .stat .ico { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
-        .stat .lbl { color: var(--muted); font-size: 14px; display: block; margin-bottom: 2px; }
-        .stat .val { color: var(--maroon-dark); font-size: 26px; font-weight: bold; line-height: 1.2; }
-        .ico-a { background: #f5e8e8; color: var(--maroon); }
-        .ico-b { background: #eae9f1; color: #4a4a7a; }
-        .ico-c { background: #e7f0e7; color: #3f8f55; }
-        .ico-d { background: #f7edcf; color: #8a6a12; }
-        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 24px; margin: 14px 0; }
-        .info-grid div { color: var(--text); }
-        .info-grid b { display: block; color: var(--muted); font-size: 13px; font-weight: normal; }
-        .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-        .card-head h3 { margin: 0; }
-        .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
-        .actions form { margin: 0; }
-        .btn-terima { background: #27845b; }
-        .btn-terima:hover { background: #1d6b49; }
-        .btn-tolak { background: #b94040; }
-        .btn-tolak:hover { background: #983131; }
-        .badge-ok { background: #e2f1e6; color: #27693f; }
-        .badge-no { background: #fbeaea; color: #983131; }
-        .empty { color: var(--muted); margin: 0; }
-        .section-title { margin-top: 36px; }
-        .section-title:first-of-type { margin-top: 0; }
-        .section-gap { margin-top: 36px; }
-        th.r, td.r { text-align: right; }
-    </style>
-</head>
-<body>
-    <header class="topbar">
-        <div class="brand">
-            <img src="{{ asset('images/logo.png') }}" alt="Logo Sanggar" class="brand-logo" onerror="this.style.display='none'">
+
+        .honor-hero h1 {
+            font-size: 24px;
+        }
+
+        .honor-hero::after {
+            display: none;
+        }
+
+        .honor-stats {
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+
+        .honor-stat {
+            padding: 16px;
+        }
+
+        .honor-card-header {
+            padding: 18px;
+        }
+
+        .honor-payment-area {
+            padding: 18px;
+        }
+
+        .honor-payment-area form,
+        .honor-payment-area button {
+            width: 100%;
+        }
+    }
+</style>
+@endpush
+
+@php
+    $jumlahAnggota = $assignments->count();
+
+    $jumlahHadir = $assignments->filter(
+        fn($a) => $a->attended_at
+    )->count();
+
+    $jumlahDicairkan = $assignments->filter(
+        fn($a) => $a->honorarium
+    )->count();
+
+    $siapDicairkan = $assignments->contains(
+        fn($a) => $a->attended_at && !$a->honorarium
+    );
+
+    $korlapBelumHadir = $assignments->first(
+        fn($a) => $a->role === 'korlap' && !$a->attended_at
+    );
+
+    $totalHonor = $assignments->sum(
+        fn($a) => $a->honorarium?->amount ?? 0
+    );
+@endphp
+
+@section('owner-content')
+
+<div class="honor-page">
+
+    <a class="honor-back"
+       href="{{ route('owner.honorarium.daftar') }}">
+        ← Kembali ke Daftar Honorarium
+    </a>
+
+    <section class="honor-hero">
+        <p class="honor-eyebrow">PENGELOLAAN KEUANGAN ACARA</p>
+        <h1>Honorarium Anggota</h1>
+        <p>Kelola kehadiran dan pencairan honorarium anggota.</p>
+
+        <p style="margin-top:10px;">
+            Pesanan: <strong>{{ $order->code }}</strong>
+        </p>
+    </section>
+
+    @if(session('success'))
+        <div class="honor-flash">
+            ✓ {{ session('success') }}
+        </div>
+    @endif
+
+    @if($errors->any())
+        <div class="honor-flash error">
+            <strong>Terjadi kesalahan:</strong>
+
+            @foreach($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
+        </div>
+    @endif
+
+    <section class="honor-stats">
+
+        <div class="honor-stat">
+            <div class="honor-stat-icon honor-icon-maroon">♟</div>
             <div>
-                <small>SANGGAR</small>
-                <strong>TRI ARGA</strong>
+                <span class="honor-stat-label">Total Anggota</span>
+                <span class="honor-stat-value">{{ $jumlahAnggota }}</span>
             </div>
         </div>
-        <div class="topbar-right">
-            <span class="user-chip"><i class="dot"></i> {{ auth()->user()->name ?? 'Owner Sanggar' }}</span>
-            @if(\Illuminate\Support\Facades\Route::has('logout'))
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-                    <button type="submit" class="btn-outline">Keluar</button>
-                </form>
-            @endif
+
+        <div class="honor-stat">
+            <div class="honor-stat-icon honor-icon-green">✓</div>
+            <div>
+                <span class="honor-stat-label">Anggota Hadir</span>
+                <span class="honor-stat-value">{{ $jumlahHadir }}</span>
+            </div>
         </div>
-    </header>
 
-    <div class="shell">
-        <aside class="sidebar">
-            <p class="menu-label">MENU UTAMA</p>
-            <a href="{{ url('/dashboard/owner') }}" class="menu-item"><span>▦</span> Dashboard</a>
-            <a href="{{ route('owner.pesanan.show', $order->id) }}" class="menu-item active"><span>▤</span> Pesanan</a>
-        </aside>
+        <div class="honor-stat">
+            <div class="honor-stat-icon honor-icon-gold">Rp</div>
+            <div>
+                <span class="honor-stat-label">Total Honor Dicairkan</span>
+                <span class="honor-stat-value" style="font-size:19px;">
+                    Rp{{ number_format($totalHonor, 0, ',', '.') }}
+                </span>
+            </div>
+        </div>
 
-        <main class="content">
-            <div class="content-inner">
+    </section>
 
-                <a class="back-link" href="{{ route('owner.pesanan.show', $order->id) }}">← Kembali ke detail pesanan</a>
+    @if($korlapBelumHadir)
+        <div class="honor-hint">
+            <strong>{{ $korlapBelumHadir->user->name }}</strong> sebagai Korlap
+            belum dipresensi. Korlap tidak dapat mempresensikan dirinya sendiri.
+            Silakan klik tombol <strong>Presensikan</strong> agar honorariumnya
+            dapat dicairkan.
+        </div>
+    @endif
 
-                <section class="hero">
-                    <p class="eyebrow">PENCAIRAN HONORARIUM</p>
-                    <h1>Honorarium Anggota</h1>
-                    <p>Pesanan: {{ $order->code }}</p>
-                </section>
+    <section class="honor-card">
 
-                {{-- Pesan berhasil --}}
-                @if(session('success'))
-                    <p class="flash">{{ session('success') }}</p>
-                @endif
+        <div class="honor-card-header">
+            <div>
+                <h3>Daftar Honorarium</h3>
+                <p>Daftar anggota, kehadiran, dan status pencairan honorarium.</p>
+            </div>
 
-                {{-- Pesan error --}}
-                @if($errors->any())
-                    <div class="flash error">
-                        @foreach($errors->all() as $error)
-                            <div>{{ $error }}</div>
-                        @endforeach
-                    </div>
-                @endif
+            <span class="honor-count">
+                {{ $jumlahAnggota }} Anggota
+            </span>
+        </div>
 
-                @php
-                    $siapDicairkan = $assignments->contains(
-                        fn($a) => $a->attended_at && !$a->honorarium
-                    );
-                @endphp
+        <div class="honor-table-wrapper">
+            <table class="honor-table">
+                <thead>
+                    <tr>
+                        <th>Nama Anggota</th>
+                        <th>Peran</th>
+                        <th>Kehadiran</th>
+                        <th>Honorarium</th>
+                        <th>Status</th>
+                        <th>Tanggal Pencairan</th>
+                        <th>Dicairkan Oleh</th>
+                    </tr>
+                </thead>
 
-                {{-- Tabel honorarium --}}
-                <section class="card">
-                    <h3>Daftar Honorarium</h3>
-                    <div style="overflow-x: auto">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>Nama Anggota</th>
-                                    <th>Peran</th>
-                                    <th>Kehadiran</th>
-                                    <th>Honorarium</th>
-                                    <th>Status</th>
-                                    <th>Tanggal Pencairan</th>
-                                    <th>Dicairkan Oleh</th>
-                                </tr>
-                            </thead>
+                <tbody>
+                    @forelse($assignments as $assignment)
+                        <tr>
+                            <td>
+                                <span class="honor-name">
+                                    {{ $assignment->user->name }}
+                                </span>
+                            </td>
 
-                            <tbody>
-                                @forelse($assignments as $assignment)
-                                    <tr>
-                                        <td><strong>{{ $assignment->user->name }}</strong></td>
-                                        <td>{{ ucfirst($assignment->role) }}</td>
-                                        <td>{{ $assignment->attended_at ? 'Hadir' : 'Belum hadir' }}</td>
-                                        <td>
-                                            @if($assignment->honorarium)
-                                                Rp{{ number_format($assignment->honorarium->amount, 0, ',', '.') }}
-                                            @else
-                                                -
-                                            @endif
-                                        </td>
-                                        <td>
-                                            @if($assignment->honorarium)
-                                                <span class="badge badge-ok">Sudah dicairkan</span>
-                                            @elseif($assignment->attended_at)
-                                                <span class="badge">Siap dicairkan</span>
-                                            @else
-                                                <span class="badge badge-no">Menunggu presensi</span>
-                                            @endif
-                                        </td>
-                                        <td>{{ $assignment->honorarium?->paid_at?->format('d-m-Y H:i') ?? '-' }}</td>
-                                        <td>{{ $assignment->honorarium?->paidBy?->name ?? '-' }}</td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="7" style="text-align:center" class="muted">
-                                            Belum ada anggota yang diterima dalam penugasan.
-                                        </td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
+                            <td>
+                                <span class="honor-role">
+                                    {{ ucfirst($assignment->role) }}
+                                </span>
+                            </td>
 
-                {{-- Tombol pencairan --}}
+                            <td>
+                                @if($assignment->attended_at)
+                                    <span class="honor-badge honor-badge-ok">
+                                        ✓ Hadir
+                                    </span>
+                                @else
+                                    <span class="honor-badge honor-badge-wait">
+                                        Belum Hadir
+                                    </span>
+
+                                    @if($assignment->role === 'korlap')
+                                        <form method="POST"
+                                              action="{{ route('owner.honorarium.presensi-korlap', $order->id) }}"
+                                              class="honor-inline-form">
+                                            @csrf
+
+                                            <button type="submit"
+                                                    class="honor-btn honor-btn-small"
+                                                    onclick="return confirm('Presensikan {{ addslashes($assignment->user->name) }} sebagai hadir?')">
+                                                Presensikan
+                                            </button>
+                                        </form>
+                                    @endif
+                                @endif
+                            </td>
+
+                            <td>
+                                <span class="honor-amount">
+                                    @if($assignment->honorarium)
+                                        Rp{{ number_format($assignment->honorarium->amount, 0, ',', '.') }}
+                                    @else
+                                        -
+                                    @endif
+                                </span>
+                            </td>
+
+                            <td>
+                                @if($assignment->honorarium)
+                                    <span class="honor-badge honor-badge-ok">
+                                        Sudah Dicairkan
+                                    </span>
+                                @elseif($assignment->attended_at)
+                                    <span class="honor-badge honor-badge-ready">
+                                        Siap Dicairkan
+                                    </span>
+                                @else
+                                    <span class="honor-badge honor-badge-wait">
+                                        Menunggu Presensi
+                                    </span>
+                                @endif
+                            </td>
+
+                            <td>
+                                {{ $assignment->honorarium?->paid_at?->format('d-m-Y H:i') ?? '-' }}
+                            </td>
+
+                            <td>
+                                {{ $assignment->honorarium?->paidBy?->name ?? '-' }}
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="7" class="honor-empty">
+                                <span class="honor-empty-icon">♧</span>
+
+                                <strong>Belum Ada Anggota</strong>
+
+                                <div style="margin-top:6px;">
+                                    Belum ada anggota yang diterima dalam
+                                    penugasan pesanan ini.
+                                </div>
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        @if($jumlahAnggota > 0)
+            <div class="honor-payment-area">
+
+                <div>
+                    <strong style="display:block;color:#4a1219;margin-bottom:5px;">
+                        Pencairan Honorarium
+                    </strong>
+
+                    <span class="honor-payment-info">
+                        {{ $jumlahDicairkan }} dari {{ $jumlahAnggota }}
+                        anggota sudah dicairkan.
+                    </span>
+                </div>
+
                 @if($siapDicairkan)
-                    <form method="POST" action="{{ route('owner.honorarium.cairkan', $order->id) }}">
+                    <form method="POST"
+                          action="{{ route('owner.honorarium.cairkan', $order->id) }}">
                         @csrf
-                        <button type="submit" class="btn"
-                            onclick="return confirm('Yakin ingin mencairkan honorarium anggota yang sudah hadir?')">
-                            Cairkan Honorarium
+
+                        <button type="submit"
+                                class="honor-btn honor-btn-pay"
+                                onclick="return confirm('Yakin ingin mencairkan honorarium anggota yang sudah hadir?')">
+                            ✓ Cairkan Honorarium
                         </button>
                     </form>
                 @else
-                    <p class="muted">Belum ada honorarium yang siap dicairkan.</p>
+                    <span class="honor-payment-info">
+                        Belum ada honorarium yang siap dicairkan.
+                    </span>
                 @endif
 
             </div>
-        </main>
-    </div>
-</body>
-</html>
+        @endif
+
+    </section>
+
+</div>
+
+@endsection
+
+@section('content')
+    @include('dashboard.partials.owner-layout')
+@endsection
