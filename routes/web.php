@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Http\Controllers\Web\AuthController;
@@ -34,7 +35,6 @@ Route::get('/kostum', [KatalogController::class, 'kostum'])
 
 /* =========================================================
    LOGIN, REGISTER, LOGOUT
-   (POST dibatasi 10 permintaan per menit untuk mencegah tebak password)
 ========================================================= */
 
 Route::get('/login', [AuthController::class, 'formLogin'])
@@ -262,8 +262,7 @@ Route::get('/rental', [RentalController::class, 'index'])
     ->name('rental.katalog');
 
 
-// Semua aktivitas transaksi rental wajib login DAN akun aktif
-// (EnsureWebRole juga memeriksa is_active; 'auth' saja tidak).
+// Semua aktivitas transaksi rental wajib login dan akun aktif
 Route::middleware(EnsureWebRole::class . ':customer,owner,korlap,helper,penari,pemusik')->group(function () {
 
     // Menghitung kutipan harga rental
