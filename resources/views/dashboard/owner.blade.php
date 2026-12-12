@@ -1,3 +1,4 @@
+
 @extends('layouts.app')
 
 @section('title', 'Dashboard Owner - Sanggar Tri Arga')
@@ -15,9 +16,7 @@
     --border: #eee5d5;
 }
 
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 .owner-dashboard {
     background: var(--cream);
@@ -285,9 +284,7 @@
     color: #557a59;
 }
 
-.od-stat-info {
-    min-width: 0;
-}
+.od-stat-info { min-width: 0; }
 
 .od-stat-label {
     color: #898176;
@@ -359,9 +356,7 @@
 }
 
 /* NOTIFICATIONS */
-.od-notif-list {
-    margin-top: 15px;
-}
+.od-notif-list { margin-top: 15px; }
 
 .od-notif {
     display: flex;
@@ -379,9 +374,7 @@
     margin-top: 5px;
 }
 
-.od-notif-content {
-    min-width: 0;
-}
+.od-notif-content { min-width: 0; }
 
 .od-notif-content strong {
     color: var(--maroon-dark);
@@ -497,9 +490,7 @@
     transition: .2s;
 }
 
-.od-btn:hover {
-    transform: translateY(-2px);
-}
+.od-btn:hover { transform: translateY(-2px); }
 
 .od-btn-gold {
     background: var(--gold);
@@ -540,36 +531,21 @@
 
 /* RESPONSIVE */
 @media(max-width: 1100px) {
-    .od-content {
-        padding: 25px 20px;
-    }
-
-    .od-stats {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .od-dashboard-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .od-photo-card {
-        min-height: 280px;
-    }
+    .od-content { padding: 25px 20px; }
+    .od-stats { grid-template-columns: repeat(2, 1fr); }
+    .od-dashboard-grid { grid-template-columns: 1fr; }
+    .od-photo-card { min-height: 280px; }
 }
 
 @media(max-width: 750px) {
-    .od-topbar {
-        padding: 0 15px;
-    }
+    .od-topbar { padding: 0 15px; }
 
     .od-sidebar {
         width: 75px;
         padding: 20px 9px;
     }
 
-    .od-menu-title {
-        display: none;
-    }
+    .od-menu-title { display: none; }
 
     .od-menu a {
         justify-content: center;
@@ -577,13 +553,9 @@
         font-size: 0;
     }
 
-    .od-menu-icon {
-        font-size: 19px;
-    }
+    .od-menu-icon { font-size: 19px; }
 
-    .od-content {
-        padding: 20px 13px;
-    }
+    .od-content { padding: 20px 13px; }
 
     .od-welcome {
         padding: 25px 20px;
@@ -602,22 +574,15 @@
         height: 39px;
     }
 
-    .od-brand strong {
-        font-size: 15px;
-    }
-
-    .od-top-right span {
-        display: none;
-    }
+    .od-brand strong { font-size: 15px; }
+    .od-top-right span { display: none; }
 
     .od-logout {
         padding: 8px 12px;
         font-size: 11px;
     }
 
-    .od-stats {
-        gap: 9px;
-    }
+    .od-stats { gap: 9px; }
 
     .od-stat {
         padding: 13px 10px;
@@ -631,25 +596,11 @@
         font-size: 15px;
     }
 
-    .od-stat-value {
-        font-size: 23px;
-    }
-
-    .od-stat-label {
-        font-size: 10px;
-    }
-
-    .od-stat-note {
-        font-size: 9px;
-    }
-
-    .od-panel {
-        padding: 16px;
-    }
-
-    .od-panel-heading h3 {
-        font-size: 18px;
-    }
+    .od-stat-value { font-size: 23px; }
+    .od-stat-label { font-size: 10px; }
+    .od-stat-note { font-size: 9px; }
+    .od-panel { padding: 16px; }
+    .od-panel-heading h3 { font-size: 18px; }
 }
 </style>
 @endpush
@@ -708,6 +659,13 @@
                    class="{{ request()->routeIs('owner.pembayaran.*') ? 'active' : '' }}">
                     <span class="od-menu-icon">▣</span>
                     Pembayaran
+                </a>
+
+                {{-- MENU HONORARIUM --}}
+                <a href="{{ route('owner.honorarium.daftar') }}"
+                   class="{{ request()->routeIs('owner.honorarium.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">♙</span>
+                    Honorarium
                 </a>
 
                 <a href="{{ route('owner.laporan.index') }}"
@@ -866,7 +824,8 @@
             </section>
 
             {{-- ACARA MENDATANG --}}
-            <section class="od-columns" style="display:grid;grid-template-columns:1fr;margin-top:22px;">
+            <section class="od-columns"
+                     style="display:grid;grid-template-columns:1fr;margin-top:22px;">
 
                 <div class="od-panel">
                     <div class="od-panel-heading">

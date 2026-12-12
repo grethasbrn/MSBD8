@@ -121,6 +121,8 @@ Route::middleware(EnsureWebRole::class . ':owner')
     ->name('owner.')
     ->group(function () {
 
+        /* ================= PESANAN ================= */
+
         Route::get('/pesanan', [DashboardController::class, 'ownerPesanan'])
             ->name('pesanan.index');
 
@@ -130,17 +132,20 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::post('/pesanan/{order}/rental-returns', [RentalReturnController::class, 'store'])
             ->name('rental-returns.store');
 
-        // Form buat pesanan pelanggan oleh Owner
+
+        /* ================= BUAT PESANAN ================= */
+
         Route::get('/pesanan/buat', [OwnerPesananController::class, 'create'])
             ->name('pesanan.create');
 
-        // Menghitung rincian harga secara dinamis
         Route::post('/pesanan/kutipan', [OwnerPesananController::class, 'quote'])
             ->name('pesanan.quote');
 
-        // Menyimpan pesanan yang dibuat Owner
         Route::post('/pesanan', [OwnerPesananController::class, 'store'])
             ->name('pesanan.store');
+
+
+        /* ================= DETAIL PESANAN ================= */
 
         Route::get('/pesanan/{order}', [DashboardController::class, 'ownerDetail'])
             ->name('pesanan.show');
@@ -160,16 +165,34 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::post('/pesanan/{order}/korlap', [DashboardController::class, 'tugaskanKorlap'])
             ->name('korlap.tugaskan');
 
+
+        /* ================= HONORARIUM ================= */
+
+        // Halaman daftar seluruh honorarium berdasarkan pesanan acara
+        Route::get('/honorarium', [HonorariumController::class, 'daftar'])
+            ->name('honorarium.daftar');
+
+        // Detail honorarium berdasarkan satu pesanan
         Route::get('/pesanan/{order}/honorarium', [HonorariumController::class, 'index'])
             ->name('honorarium.index');
 
+        // Owner mempresensikan Korlap
+        Route::post('/pesanan/{order}/honorarium/presensi-korlap', [HonorariumController::class, 'presensiKorlap'])
+            ->name('honorarium.presensi-korlap');
+
+        // Pencairan honorarium
         Route::post('/pesanan/{order}/honorarium/cairkan', [HonorariumController::class, 'cairkan'])
             ->name('honorarium.cairkan');
+
+
+        /* ================= LAPORAN ================= */
 
         Route::get('/laporan', [LaporanController::class, 'index'])
             ->name('laporan.index');
 
-        // Pusat verifikasi pembayaran
+
+        /* ================= PEMBAYARAN ================= */
+
         Route::get('/pembayaran', [OwnerPembayaranController::class, 'index'])
             ->name('pembayaran.index');
 
@@ -265,27 +288,21 @@ Route::get('/rental', [RentalController::class, 'index'])
 // Semua aktivitas transaksi rental wajib login dan akun aktif
 Route::middleware(EnsureWebRole::class . ':customer,owner,korlap,helper,penari,pemusik')->group(function () {
 
-    // Menghitung kutipan harga rental
     Route::post('/rental/kutipan', [RentalController::class, 'quote'])
         ->name('rental.quote');
 
-    // Membuat pesanan rental
     Route::post('/rental/pesan', [RentalController::class, 'store'])
         ->name('rental.store');
 
-    // Melihat detail pesanan rental
     Route::get('/rental/pesanan/{code}', [RentalController::class, 'show'])
         ->name('rental.show');
 
-    // Upload bukti pembayaran rental
     Route::post('/rental/pesanan/{code}/pembayaran', [RentalController::class, 'uploadPembayaran'])
         ->name('rental.pembayaran');
 
-    // Membatalkan pesanan rental
     Route::post('/rental/pesanan/{code}/batalkan', [RentalController::class, 'batalkan'])
         ->name('rental.batalkan');
 
-    // Mencatat pengembalian barang
     Route::post('/rental/pesanan/{code}/pengembalian', [RentalController::class, 'catatPengembalian'])
         ->name('rental.pengembalian');
 
@@ -303,7 +320,6 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::get('/pesanan/{order}/pembayaran', [RentalPaymentAdminController::class, 'showOrderPayments'])
             ->name('rental.admin.pesanan.pembayaran');
 
-        // Halaman lama diarahkan ke pusat verifikasi pembayaran
         Route::get('/pembayaran', fn () => redirect()->route('owner.pembayaran.index'))
             ->name('rental.admin.pembayaran');
 
