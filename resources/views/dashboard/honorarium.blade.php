@@ -1,5 +1,4 @@
-
-@extends('layouts.app')
+@extends('layouts.owner')
 
 @section('title', 'Honorarium Anggota - Owner')
 
@@ -414,6 +413,9 @@
 </style>
 @endpush
 
+
+@section('owner-content')
+
 @php
     $jumlahAnggota = $assignments->count();
 
@@ -437,8 +439,6 @@
         fn($a) => $a->honorarium?->amount ?? 0
     );
 @endphp
-
-@section('owner-content')
 
 <div class="honor-page">
 
@@ -670,8 +670,4 @@
 
 </div>
 
-@endsection
-
-@section('content')
-    @include('dashboard.partials.owner-layout')
 @endsection

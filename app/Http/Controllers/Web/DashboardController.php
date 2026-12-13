@@ -8,6 +8,7 @@ use App\Models\AppNotification;
 use App\Models\EventAssignment;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Peminjaman;
 use App\Services\AssignmentService;
 use App\Services\OrderService;
 use Illuminate\Http\Request;
@@ -96,6 +97,21 @@ class DashboardController extends Controller
                 'helper' => 'Helper',
             };
 
+            // Ringkasan peminjaman barang (hanya dipakai untuk Helper)
+            $peminjamanRingkas = null;
+            if ($peran === 'helper') {
+                $statusPeminjaman = Peminjaman::where('user_id', auth()->id())
+                    ->selectRaw('status, count(*) as total')
+                    ->groupBy('status')
+                    ->pluck('total', 'status');
+
+                $peminjamanRingkas = [
+                    'menunggu'  => (int) ($statusPeminjaman['menunggu'] ?? 0),
+                    'disetujui' => (int) ($statusPeminjaman['disetujui'] ?? 0),
+                    'dipinjam'  => (int) ($statusPeminjaman['diserahkan'] ?? 0),
+                ];
+            }
+
             return view('dashboard.anggota', compact(
                 'tawaran',
                 'tugasSaya',
@@ -103,7 +119,8 @@ class DashboardController extends Controller
                 'jadwalMendatang',
                 'totalHonorDiterima',
                 'jumlahHadir',
-                'jumlahBelumPresensi'
+                'jumlahBelumPresensi',
+                'peminjamanRingkas'
             ));
 }
     }

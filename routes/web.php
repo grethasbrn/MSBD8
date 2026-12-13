@@ -1,4 +1,3 @@
-
 <?php
 
 use App\Http\Controllers\Web\AuthController;
@@ -15,6 +14,9 @@ use App\Http\Controllers\Web\RentalReturnController;
 use App\Http\Controllers\Web\RentalController;
 use App\Http\Controllers\Web\RentalPaymentAdminController;
 use App\Http\Controllers\Web\OwnerPembayaranController;
+use App\Http\Controllers\Web\HelperPeminjamanController;
+use App\Http\Controllers\Web\OwnerPeminjamanController;
+use App\Http\Controllers\Web\OwnerBarangController;
 use App\Http\Middleware\EnsureWebRole;
 use Illuminate\Support\Facades\Route;
 
@@ -196,6 +198,27 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::get('/pembayaran', [OwnerPembayaranController::class, 'index'])
             ->name('pembayaran.index');
 
+
+        /* ================= PEMINJAMAN BARANG ================= */
+
+        Route::get('/peminjaman', [OwnerPeminjamanController::class, 'index'])
+            ->name('peminjaman.index');
+
+        Route::patch('/peminjaman/{peminjaman}', [OwnerPeminjamanController::class, 'updateStatus'])
+            ->name('peminjaman.status');
+
+        Route::get('/barang', [OwnerBarangController::class, 'index'])
+            ->name('barang.index');
+
+        Route::post('/barang', [OwnerBarangController::class, 'store'])
+            ->name('barang.store');
+
+        Route::put('/barang/{barang}', [OwnerBarangController::class, 'update'])
+            ->name('barang.update');
+
+        Route::delete('/barang/{barang}', [OwnerBarangController::class, 'destroy'])
+            ->name('barang.destroy');
+
     });
 
 
@@ -246,6 +269,31 @@ foreach (['penari', 'pemusik', 'helper'] as $peran) {
         });
 
 }
+
+
+/* =========================================================
+   PEMINJAMAN BARANG (HELPER)
+========================================================= */
+
+Route::middleware(EnsureWebRole::class . ':helper')
+    ->prefix('helper')
+    ->name('helper.')
+    ->group(function () {
+
+        Route::get('/peminjaman', [HelperPeminjamanController::class, 'index'])
+            ->name('peminjaman.index');
+
+        Route::post('/peminjaman', [HelperPeminjamanController::class, 'store'])
+            ->name('peminjaman.store');
+
+        Route::delete('/peminjaman/{peminjaman}', [HelperPeminjamanController::class, 'cancel'])
+            ->name('peminjaman.cancel');
+
+        // Helper mencatat pengembalian barang (setelah diserahkan owner)
+        Route::patch('/peminjaman/{peminjaman}/kembalikan', [HelperPeminjamanController::class, 'kembalikan'])
+            ->name('peminjaman.kembalikan');
+
+    });
 
 
 /* =========================================================

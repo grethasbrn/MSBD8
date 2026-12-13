@@ -723,6 +723,15 @@
                     <span class="menu-icon">◷</span>
                     Riwayat Tugas
                 </a>
+
+                {{-- Menu peminjaman barang: hanya untuk Helper --}}
+                @if($namaPeran === 'Helper')
+                    <a href="{{ route('helper.peminjaman.index') }}"
+                       class="menu-item">
+                        <span class="menu-icon">⇄</span>
+                        Peminjaman Barang
+                    </a>
+                @endif
             </nav>
         </aside>
 
@@ -820,6 +829,50 @@
                     </article>
 
                 </section>
+
+                {{-- PEMINJAMAN BARANG (khusus Helper) --}}
+                @if($namaPeran === 'Helper' && $peminjamanRingkas)
+                    <h2 class="section-title" id="peminjaman">
+                        Peminjaman Barang
+                    </h2>
+
+                    <p class="section-sub">
+                        Pinjam kostum atau alat musik untuk acara, lalu catat pengembaliannya.
+                    </p>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <h3>Status Peminjaman Saya</h3>
+
+                            <span class="badge">
+                                {{ $peminjamanRingkas['dipinjam'] > 0 ? 'Ada barang belum dikembalikan' : 'Semua barang aman' }}
+                            </span>
+                        </div>
+
+                        <div class="info-grid">
+                            <div>
+                                <b>Menunggu persetujuan owner</b>
+                                {{ $peminjamanRingkas['menunggu'] }} pengajuan
+                            </div>
+
+                            <div>
+                                <b>Sudah disetujui, siap diambil</b>
+                                {{ $peminjamanRingkas['disetujui'] }} pengajuan
+                            </div>
+
+                            <div>
+                                <b>Sedang dipinjam (belum dikembalikan)</b>
+                                {{ $peminjamanRingkas['dipinjam'] }} pengajuan
+                            </div>
+                        </div>
+
+                        <div class="actions">
+                            <a href="{{ route('helper.peminjaman.index') }}" class="btn">
+                                Kelola Peminjaman
+                            </a>
+                        </div>
+                    </section>
+                @endif
 
                 {{-- JADWAL MENDATANG --}}
                 <h2 class="section-title" id="jadwal">
