@@ -4,18 +4,17 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
 
-/** Pemakaian di route:  ->middleware('role:owner')  atau  ->middleware('role:helper,korlap') */
+/**
+ * Asumsi: tabel users punya kolom `role` berisi 'owner' / 'helper'.
+ * Kalau proyekmu sudah punya middleware role sendiri, pakai itu saja.
+ */
 class EnsureRole
 {
-    public function handle(Request $request, Closure $next, string ...$roles): Response
+    public function handle(Request $request, Closure $next, string $role)
     {
-        $user = $request->user();
+        abort_unless($request->user() && $request->user()->role === $role, 403);
 
-        if (!$user || !$user->is_active || !in_array($user->role, $roles, true)) {
-            return response()->json(['message' => 'Anda tidak memiliki akses ke fitur ini.'], 403);
-        }
         return $next($request);
     }
 }

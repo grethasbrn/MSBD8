@@ -1,4 +1,3 @@
-
 @extends('layouts.app')
 
 @section('title', 'Dashboard Owner - Sanggar Tri Arga')
@@ -668,6 +667,19 @@
                     Honorarium
                 </a>
 
+                {{-- MENU PEMINJAMAN BARANG --}}
+                <a href="{{ route('owner.peminjaman.index') }}"
+                   class="{{ request()->routeIs('owner.peminjaman.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">⇄</span>
+                    Peminjaman
+                </a>
+
+                <a href="{{ route('owner.barang.index') }}"
+                   class="{{ request()->routeIs('owner.barang.*') ? 'active' : '' }}">
+                    <span class="od-menu-icon">▨</span>
+                    Data Barang
+                </a>
+
                 <a href="{{ route('owner.laporan.index') }}"
                    class="{{ request()->routeIs('owner.laporan.*') ? 'active' : '' }}">
                     <span class="od-menu-icon">▧</span>
@@ -893,6 +905,12 @@
                        class="od-btn"
                        style="background:transparent;color:white;border:1px solid white;">
                         Laporan Keuangan
+                    </a>
+
+                    <a href="{{ route('owner.peminjaman.index') }}"
+                       class="od-btn"
+                       style="background:transparent;color:white;border:1px solid white;">
+                        Peminjaman Barang
                     </a>
                 </div>
             </section>
