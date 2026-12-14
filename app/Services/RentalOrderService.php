@@ -32,7 +32,7 @@ class RentalOrderService
         $unit = DB::table('inventory_items as i')
             ->select(
                 'i.id', 'i.code', 'i.name', 'i.category', 'i.description',
-                'i.image_url', 'i.rental_price', 'i.stock_quantity',
+                'i.image_url', 'i.rental_price', 'i.stock_quantity', 'i.subcategory',
             )
             ->selectRaw(
                 'fn_rental_item_available(i.id, ?::date, ?::date) as tersedia',
@@ -40,12 +40,12 @@ class RentalOrderService
             )
             ->whereNotIn('i.status', ['rusak', 'hilang'])
             ->orderBy('i.category')
-            ->orderBy('i.name')
             ->orderBy('i.id')
             ->get();
 
+        // Dikelompokkan sama seperti katalog publik: sub-kelompok + nama barang.
         return $unit
-            ->groupBy(fn ($b) => $b->category . '|' . mb_strtolower(trim($b->name)))
+            ->groupBy(fn ($b) => $b->category . '|' . mb_strtolower(trim((string) $b->subcategory)) . '|' . mb_strtolower(trim($b->name)))
             ->map(function ($grup) {
                 $contoh = $grup->first();
                 $idsTersedia = $grup
@@ -61,6 +61,7 @@ class RentalOrderService
                     'category' => $contoh->category,
                     'description' => $contoh->description,
                     'image_url' => $contoh->image_url,
+                    'subcategory' => $contoh->subcategory,
                     'rental_price' => $contoh->rental_price,
                     'stock_quantity' => count($idsTersedia),
                     'tersedia' => count($idsTersedia),
