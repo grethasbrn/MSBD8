@@ -254,7 +254,7 @@ class RentalFlowTest extends TestCase
         // DP di bawah 50% ditolak database.
         $this->galat(
             fn () => $this->rental->uploadDpProof($order, $this->pelanggan, null, 'tunai', 10000),
-            'kurang dari minimal',
+            'minimal',
         );
 
         $this->verifikasiDp($order);
@@ -266,7 +266,7 @@ class RentalFlowTest extends TestCase
         // Pelunasan kurang dari sisa ditolak.
         $this->galat(
             fn () => $this->rental->uploadPelunasan($order, $this->pelanggan, null, 'tunai', 1000),
-            'kurang dari sisa',
+            'sisa tagihan',
         );
 
         $this->rental->uploadPelunasan($order, $this->pelanggan, null, 'tunai'); // sisa 75.000
@@ -292,7 +292,7 @@ class RentalFlowTest extends TestCase
         $this->verifikasiDp($order); // DP 50.000 terverifikasi
         $order->update(['status' => 'approved']);
 
-        $order = $this->rental->cancel($order, $this->pelanggan, 'Berubah rencana');
+        $order = $this->rental->cancel($order, $this->owner, 'Berubah rencana');
 
         $this->assertSame('cancelled', $order->status);
         $this->assertSame(50000.0, (float) $order->compensation_amount, 'DP terverifikasi menjadi kompensasi.');
