@@ -946,6 +946,10 @@
                                 Menunggu Respons
                             </span>
                         </div>
+                        @include('dashboard.partials.tanda-acara', [
+                            'statusPesanan' => $item->order->status,
+                            'tanggalAcara'  => $item->order->event_date,
+                        ])
 
                         <div class="info-grid">
                             <div>
@@ -979,6 +983,13 @@
                             </div>
                         </div>
 
+                        @php
+                            $tawaranAktif = $item->order->status === 'approved'
+                                && $item->order->event_date
+                                && $item->order->event_date->toDateString() >= now('Asia/Jakarta')->toDateString();
+                        @endphp
+
+                        @if ($tawaranAktif)
                         <div class="actions">
 
                             <form method="POST"
@@ -1002,6 +1013,9 @@
                             </form>
 
                         </div>
+                        @else
+                            <p class="muted">Tawaran ini sudah tidak dapat ditanggapi karena acaranya sudah lewat, selesai, atau dibatalkan.</p>
+                        @endif
                     </section>
                 @empty
                     <section class="card">
@@ -1030,6 +1044,10 @@
                                 {{ ucfirst($item->status) }}
                             </span>
                         </div>
+                        @include('dashboard.partials.tanda-acara', [
+                            'statusPesanan' => $item->order->status,
+                            'tanggalAcara'  => $item->order->event_date,
+                        ])
 
                         <div class="info-grid">
 

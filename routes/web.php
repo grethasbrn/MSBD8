@@ -17,6 +17,7 @@ use App\Http\Controllers\Web\OwnerPembayaranController;
 use App\Http\Controllers\Web\HelperPeminjamanController;
 use App\Http\Controllers\Web\OwnerPeminjamanController;
 use App\Http\Controllers\Web\OwnerBarangController;
+use App\Http\Controllers\Web\KorlapTugasBarangController;
 use App\Http\Middleware\EnsureWebRole;
 use Illuminate\Support\Facades\Route;
 
@@ -248,6 +249,10 @@ Route::middleware(EnsureWebRole::class . ':korlap')
 
         Route::post('/acara/{order}/laporan', [DashboardController::class, 'simpanLaporanAcara'])
             ->name('laporan.simpan');
+
+        // Korlap membagi peminjaman barang antar Helper (kostum / alat musik)
+        Route::post('/acara/{order}/tugas-barang', [KorlapTugasBarangController::class, 'simpan'])
+            ->name('tugas-barang.simpan');
 
     });
 

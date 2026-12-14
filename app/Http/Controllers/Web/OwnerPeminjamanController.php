@@ -14,7 +14,7 @@ class OwnerPeminjamanController extends Controller
     {
         $status = $request->query('status');
 
-        $daftar = Peminjaman::with(['barang', 'user'])
+        $daftar = Peminjaman::with(['barang', 'user', 'order'])
             ->when(in_array($status, Peminjaman::STATUS, true), fn ($q) => $q->where('status', $status))
             ->latest()
             ->get();
@@ -33,7 +33,10 @@ class OwnerPeminjamanController extends Controller
     {
         $request->validate([
             'status'        => 'required|in:disetujui,ditolak,diserahkan',
-            'catatan_owner' => 'nullable|string|max:255',
+            // Alasan wajib kalau pengajuan ditolak
+            'catatan_owner' => 'required_if:status,ditolak|nullable|string|max:255',
+        ], [
+            'catatan_owner.required_if' => 'Isi catatan alasan penolakan terlebih dahulu.',
         ]);
 
         $alur = [
@@ -46,10 +49,19 @@ class OwnerPeminjamanController extends Controller
         try {
             DB::transaction(function () use ($peminjaman, $baru, $request, $alur) {
                 // Kunci baris agar klik ganda tidak mengurangi stok dua kali
-                $pinjam = Peminjaman::lockForUpdate()->findOrFail($peminjaman->id);
+                $pinjam = Peminjaman::lockForUpdate()->with('order')->findOrFail($peminjaman->id);
 
                 if (!in_array($baru, $alur[$pinjam->status] ?? [], true)) {
                     throw new \RuntimeException('Perubahan status tidak valid.');
+                }
+
+                // Pesanan yang dibatalkan/selesai tidak boleh lagi dipinjami barang
+                if (in_array($baru, ['disetujui', 'diserahkan'], true)
+                    && $pinjam->order
+                    && $pinjam->order->status !== 'approved') {
+                    throw new \RuntimeException(
+                        'Pesanan ' . $pinjam->order->code . ' sudah tidak aktif, jadi barang tidak bisa disetujui atau diserahkan.'
+                    );
                 }
 
                 $barang = Barang::lockForUpdate()->findOrFail($pinjam->barang_id);
@@ -63,6 +75,7 @@ class OwnerPeminjamanController extends Controller
                 // Stok berkurang hanya saat barang benar-benar diserahkan
                 if ($baru === 'diserahkan') {
                     $barang->decrement('stok', $pinjam->jumlah);
+                    $pinjam->tanggal_serah = now('Asia/Jakarta')->toDateString();
                 }
 
                 $pinjam->status = $baru;

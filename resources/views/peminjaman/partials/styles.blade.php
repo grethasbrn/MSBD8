@@ -47,4 +47,10 @@
 .pm .alert-err { background: #fde0de; color: #8a1a14; }
 .pm .alert-err ul { margin: 0; padding-left: 18px; }
 .pm .empty { color: #8a7a72; padding: 18px 0; }
+.pm .k-sebagian { color: #b36a00; }
+.pm .b-terlambat { background: #fde0de; color: #8a1a14; }
+.pm .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pm .row3 label { font-size: 11px; margin-bottom: 2px; }
+.pm .hint { font-size: 12px; color: #8a7a72; margin: 4px 0 0; }
+.pm .warn { background: #fff1c9; color: #7a5a00; padding: 12px 16px; border-radius: 10px; font-size: 14px; }
 </style>

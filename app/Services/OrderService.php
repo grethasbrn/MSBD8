@@ -7,6 +7,7 @@ use App\Models\EventAssignment;
 use App\Models\Order;
 use App\Models\AppSetting;
 use App\Models\Payment;
+use App\Models\Peminjaman;
 use App\Models\User;
 use App\Support\Tx;
 use DomainException;
@@ -534,6 +535,22 @@ public function recordCashPelunasan(
             );
         }
 
+        // Pelunasan tunai hanya dapat dicatat setelah seluruh kebutuhan tim terpenuhi.
+        $kurangTim = [];
+
+        foreach ($this->staffingSummary($order) as $role => $angka) {
+            if ($angka['diterima'] < $angka['dibutuhkan']) {
+                $kurangTim[] = ucfirst($role) . ' ' . $angka['diterima'] . '/' . $angka['dibutuhkan'];
+            }
+        }
+
+        if ($kurangTim) {
+            throw new DomainException(
+                'Pelunasan tunai baru dapat dicatat setelah tim lengkap. Masih kurang: ' .
+                implode(', ', $kurangTim) . '.'
+            );
+        }
+
         // Cegah pencatatan pelunasan ganda yang masih pending.
         $pendingExists = Payment::where('order_id', $order->id)
             ->where('type', 'pelunasan')
@@ -979,6 +996,13 @@ public function complete(
         if ($order->loans()->whereNull('returned_at')->exists()) {
             throw new DomainException(
                 'Masih ada barang yang belum dikembalikan. Selesaikan pengecekan barang bersama Helper dulu.'
+            );
+        }
+
+        // Peminjaman barang oleh Helper untuk acara ini harus sudah dikembalikan.
+        if (Peminjaman::where('order_id', $order->id)->where('status', 'diserahkan')->exists()) {
+            throw new DomainException(
+                'Masih ada barang pinjaman Helper yang belum dikembalikan. Minta Helper mencatat pengembalian dulu.'
             );
         }
 
