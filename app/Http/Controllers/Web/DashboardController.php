@@ -46,7 +46,7 @@ class DashboardController extends Controller
                 ->join('users as u', 'u.id', '=', 'o.customer_id')
                 ->join('packages as pk', 'pk.id', '=', 'o.package_id')
                 ->where('o.status', 'approved')->whereDate('o.event_date', '>=', $hariIni)
-                ->orderBy('o.event_date')->limit(8)
+                ->orderByDesc('o.id')->limit(8)
                 ->select('o.id', 'o.code', 'o.event_date', 'o.event_time', 'o.event_location', 'u.name as customer_name', 'pk.name as package_name')->get();
             return view('dashboard.owner', compact(
                 'ringkasan',
@@ -59,7 +59,7 @@ class DashboardController extends Controller
         if ($peran === 'korlap') {
             $acara = Order::whereHas('assignments', fn ($q) => $q->where('user_id', auth()->id())->where('role', 'korlap')->where('status', 'diterima'))
                 ->with(['customer:id,name', 'package:id,name'])
-                ->orderBy('event_date')->get();
+                ->orderByDesc('id')->get();
             return view('dashboard.korlap', compact('acara'));
         }
 
@@ -84,7 +84,7 @@ class DashboardController extends Controller
                 ->where('status', 'diterima')
                 ->whereHas('order', fn ($q) => $q->where('status', 'approved')->whereDate('event_date', '>=', now('Asia/Jakarta')->toDateString()))
                 ->whereDate('event_date', '>=', now('Asia/Jakarta')->toDateString())
-                ->orderBy('event_date')
+                ->orderByDesc('order_id')
                 ->get();
 
             $totalHonorDiterima = $tugasSaya->sum(fn ($t) => (float) ($t->honorarium?->amount ?? 0));
@@ -123,6 +123,30 @@ class DashboardController extends Controller
                 'peminjamanRingkas'
             ));
 }
+    }
+
+    /**
+     * Alasan acara tidak lagi dapat diubah, atau null jika masih bisa.
+     * Terkunci jika acara sudah selesai, dibatalkan, atau tanggalnya sudah lewat.
+     * Untuk presensi, tanggal lewat masih diizinkan sampai acara diselesaikan.
+     */
+    private function alasanTerkunci(Order $order, bool $izinkanSetelahLewat = false): ?string
+    {
+        if ($order->status === 'completed') {
+            return 'Acara ini sudah selesai, jadi datanya tidak dapat diubah lagi.';
+        }
+
+        if ($order->status === 'cancelled') {
+            return 'Pesanan ini sudah dibatalkan, jadi datanya tidak dapat diubah.';
+        }
+
+        if (!$izinkanSetelahLewat
+            && $order->event_date
+            && $order->event_date->toDateString() < now('Asia/Jakarta')->toDateString()) {
+            return 'Tanggal acara sudah lewat, jadi pembagian tim tidak dapat diubah lagi.';
+        }
+
+        return null;
     }
 
     public function ownerPesanan()
@@ -210,6 +234,10 @@ public function ownerDetail(Order $order)
 
     public function tugaskanKorlap(Request $request, Order $order)
     {
+        if ($pesan = $this->alasanTerkunci($order)) {
+            return back()->withErrors(['acara' => $pesan]);
+        }
+
         $d = $request->validate(['korlap_id' => 'required|integer|exists:users,id']);
         $this->terjemahkan(fn () => $this->assignments->assignKorlap($order, $request->user(), (int) $d['korlap_id']));
         return back()->with('status', 'Korlap berhasil ditugaskan.');
@@ -268,6 +296,10 @@ public function ownerDetail(Order $order)
     public function tugaskanTim(Request $request, Order $order)
     {
         abort_unless($order->assignments()->where('user_id', $request->user()->id)->where('role', 'korlap')->where('status', 'diterima')->exists(), 404);
+        if ($pesan = $this->alasanTerkunci($order)) {
+            return back()->withErrors(['acara' => $pesan]);
+        }
+
         $d = $request->validate([
             'user_id' => 'required|integer|exists:users,id',
             'role' => 'required|in:penari,pemusik,helper',
@@ -281,6 +313,10 @@ public function ownerDetail(Order $order)
     {
         $order = Order::findOrFail($assignment->order_id);
         abort_unless($order->assignments()->where('user_id', $request->user()->id)->where('role', 'korlap')->where('status', 'diterima')->exists(), 404);
+        if ($pesan = $this->alasanTerkunci($order)) {
+            return back()->withErrors(['acara' => $pesan]);
+        }
+
         $this->terjemahkan(fn () => $this->assignments->cancel($assignment, $request->user()));
         return back()->with('status', 'Tawaran tugas dibatalkan.');
     }
@@ -290,6 +326,12 @@ public function ownerDetail(Order $order)
         $data = $request->validate([
             'action' => 'required|in:accept,reject',
         ]);
+
+        $orderTugas = Order::find($assignment->order_id);
+
+        if ($orderTugas && $pesan = $this->alasanTerkunci($orderTugas)) {
+            return back()->withErrors(['acara' => $pesan]);
+        }
 
         $this->terjemahkan(fn () =>
             $this->assignments->respond(
@@ -375,6 +417,10 @@ public function simpanLaporanAcara(Request $request, Order $order)
                 ->exists(),
             404
         );
+
+        if ($pesan = $this->alasanTerkunci($order, true)) {
+            return back()->withErrors(['acara' => $pesan]);
+        }
 
         $data = $request->validate([
             'assignment_ids' => 'required|array|min:1',

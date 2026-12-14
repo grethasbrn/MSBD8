@@ -15,6 +15,22 @@
         </p>
     </section>
 
+    @php
+        $acaraSelesai     = $order->status === 'completed';
+        $acaraBatal       = $order->status === 'cancelled';
+        $acaraLewat       = $order->event_date && $order->event_date->toDateString() < now('Asia/Jakarta')->toDateString();
+        $timTerkunci      = $acaraSelesai || $acaraBatal || $acaraLewat;
+        $presensiTerkunci = $acaraSelesai || $acaraBatal;
+    @endphp
+
+    @if ($acaraSelesai)
+        <p class="flash">✓ Acara ini sudah selesai. Halaman ini hanya untuk dilihat, tidak ada data yang bisa diubah lagi.</p>
+    @elseif ($acaraBatal)
+        <p class="flash error">Pesanan ini sudah dibatalkan. Halaman ini hanya untuk dilihat.</p>
+    @elseif ($acaraLewat)
+        <p class="flash" style="background:#fff1c9;color:#7a5a00;border-left-color:#d4af37;">◷ Tanggal acara sudah lewat. Pembagian tim dikunci. Anda masih dapat mencatat presensi dan mengisi laporan untuk menyelesaikan acara.</p>
+    @endif
+
     {{-- PESAN NOTIFIKASI --}}
     @if(session('status'))
         <p class="flash">{{ session('status') }}</p>
@@ -41,11 +57,27 @@
     <section class="card">
         <h3>Pelunasan Tunai</h3>
 
+        @php
+            // Kebutuhan tim yang belum terpenuhi, contoh: "Penari 0/6" (sudah menerima / dibutuhkan)
+            $kurangTim = collect($kebutuhan)
+                ->filter(fn ($angka) => $angka['diterima'] < $angka['dibutuhkan'])
+                ->map(fn ($angka, $role) => ucfirst($role) . ' ' . $angka['diterima'] . '/' . $angka['dibutuhkan']);
+            $timLengkap = $kurangTim->isEmpty();
+        @endphp
+
         @if ($pelunasanMenunggu)
             <p class="muted">Pelunasan tunai sudah dicatat dan sedang menunggu verifikasi Owner.</p>
 
         @elseif ($sisaPelunasan <= 0)
             <p class="muted">Pesanan sudah lunas.</p>
+
+        @elseif ($hariAcara && in_array($order->status, ['approved', 'completed'], true) && !$timLengkap)
+            <p>Sisa tagihan: <strong>Rp{{ number_format($sisaPelunasan, 0, ',', '.') }}</strong></p>
+            <p class="muted">
+                Pelunasan tunai baru dapat dicatat setelah tim lengkap.
+                Masih kurang: {{ $kurangTim->implode(', ') }} (sudah menerima / dibutuhkan).
+            </p>
+            <button type="button" class="btn" disabled style="opacity:.5;cursor:not-allowed">Catat Pelunasan Tunai</button>
 
         @elseif ($hariAcara && in_array($order->status, ['approved', 'completed'], true))
             <p>Sisa tagihan: <strong>Rp{{ number_format($sisaPelunasan, 0, ',', '.') }}</strong></p>
@@ -93,6 +125,7 @@
         </div>
     </section>
 
+    @if (!$timTerkunci)
     {{-- TAWARKAN TUGAS --}}
     <section class="card">
         <h3>Tawarkan Tugas kepada Anggota</h3>
@@ -126,6 +159,16 @@
         </form>
     </section>
 
+    @else
+        <section class="card">
+            <h3>Tawarkan Tugas kepada Anggota</h3>
+            <p class="muted">
+                {{ $acaraSelesai ? 'Acara ini sudah selesai' : ($acaraBatal ? 'Pesanan ini sudah dibatalkan' : 'Tanggal acara sudah lewat') }},
+                jadi tawaran tugas baru tidak dapat dikirim lagi.
+            </p>
+        </section>
+    @endif
+
     {{-- DAFTAR TIM --}}
     <section class="card">
         <h3>Daftar Tim</h3>
@@ -140,16 +183,66 @@
                 @endif
 
                 @if($a->status === 'ditawarkan')
+                    @if(!$timTerkunci)
                     <form method="POST" action="{{ route('korlap.tim.batal', $a) }}">
                         @csrf
                         @method('DELETE')
                         <button class="btn btn-sm" type="submit">Batalkan</button>
                     </form>
+                    @endif
                 @endif
             </div>
         @empty
             <p class="muted">Belum ada anggota tim yang ditawarkan.</p>
         @endforelse
+    </section>
+
+    {{-- BAGIAN PEMINJAMAN BARANG HELPER --}}
+    <section class="card">
+        <h3>Bagian Peminjaman Barang Helper</h3>
+        <p class="muted">
+            Tentukan helper yang bertanggung jawab meminjam kostum dan alat musik untuk acara ini.
+            Satu bagian dipegang satu helper.
+        </p>
+
+        @php
+            $helperDiterima  = $order->assignments->where('role', 'helper')->where('status', 'diterima');
+            $bagianTersimpan = \App\Models\TugasBarangHelper::where('order_id', $order->id)->pluck('user_id', 'kategori');
+        @endphp
+
+        @if ($timTerkunci)
+            @php
+                $namaBagian = fn ($k) => isset($bagianTersimpan[$k])
+                    ? ($helperDiterima->firstWhere('user_id', $bagianTersimpan[$k])?->user?->name ?? 'Helper')
+                    : 'Belum ditentukan';
+            @endphp
+            <p class="muted">Pembagian tidak dapat diubah lagi.</p>
+            <p>Kostum / Baju: <strong>{{ $namaBagian('kostum') }}</strong></p>
+            <p>Alat Musik: <strong>{{ $namaBagian('alat_musik') }}</strong></p>
+        @elseif ($helperDiterima->isEmpty())
+            <p class="muted">Belum ada helper yang menerima tugas. Pembagian bisa diatur setelah helper menerima tawaran.</p>
+        @else
+            <form method="POST" action="{{ route('korlap.tugas-barang.simpan', $order) }}">
+                @csrf
+
+                @foreach (['kostum' => 'Kostum / Baju (untuk penari)', 'alat_musik' => 'Alat Musik (untuk pemusik)'] as $kunci => $label)
+                    <div class="field">
+                        <label for="bagian_{{ $kunci }}">{{ $label }}</label><br>
+                        <select name="{{ $kunci }}" id="bagian_{{ $kunci }}">
+                            <option value="">Belum ditentukan</option>
+                            @foreach ($helperDiterima as $h)
+                                <option value="{{ $h->user_id }}"
+                                    @selected((int) ($bagianTersimpan[$kunci] ?? 0) === (int) $h->user_id)>
+                                    {{ $h->user->name ?? 'Helper' }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endforeach
+
+                <button type="submit" class="btn">Simpan Pembagian</button>
+            </form>
+        @endif
     </section>
 
     {{-- LAPORAN DAN PENYELESAIAN ACARA --}}
@@ -189,6 +282,7 @@
                 ->whereNull('attended_at');
         @endphp
 
+        @if (!$presensiTerkunci)
         <form method="POST" action="{{ route('korlap.presensi.simpan', $order) }}">
             @csrf
 
@@ -213,6 +307,10 @@
                 </div>
             @endif
         </form>
+
+        @else
+            <p class="muted">Presensi tidak dapat diubah lagi karena acara sudah selesai atau dibatalkan.</p>
+        @endif
 
         <hr>
 
