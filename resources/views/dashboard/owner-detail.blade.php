@@ -97,6 +97,7 @@
 .od-btn-maroon{background:var(--maroon);color:#fff}
 .od-btn-red{background:#b6382e;color:#fff}
 .od-btn-outline{background:#fff;color:var(--maroon);border-color:#e0d3b8}
+.od-btn-gold{background:#f2e8d3;color:var(--maroon-dark);border-color:#e0cb96}
 .od-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .od-empty{text-align:center;padding:35px 15px;color:var(--muted);font-size:14px;background:#fcf9f2;border-radius:10px;margin-top:16px}
 .korlap-box{margin-top:14px;padding:16px;background:#fcf9f2;border:1px solid #eee8dc;border-radius:12px;font-size:14px}
@@ -196,6 +197,7 @@
 
                 <div class="od-heading-actions">
                     <a href="{{ route('owner.pesanan.index') }}" class="od-btn od-btn-outline">← Daftar Pesanan</a>
+                    <a href="{{ route('owner.pesanan.pdf', $order) }}" target="_blank" class="od-btn od-btn-gold">Export PDF</a>
                     <a href="{{ route('owner.pembayaran.index') }}" class="od-btn od-btn-maroon">Verifikasi Pembayaran</a>
                 </div>
             </div>

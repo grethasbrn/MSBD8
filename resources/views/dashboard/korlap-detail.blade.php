@@ -15,6 +15,10 @@
         </p>
     </section>
 
+    <p style="margin:0 0 24px">
+        <a class="btn" href="{{ route('korlap.acara.pdf', $order) }}" target="_blank">Unduh Laporan Acara (PDF)</a>
+    </p>
+
     @php
         $acaraSelesai     = $order->status === 'completed';
         $acaraBatal       = $order->status === 'cancelled';

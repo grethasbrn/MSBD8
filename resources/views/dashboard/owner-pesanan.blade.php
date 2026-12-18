@@ -361,6 +361,14 @@
     white-space: nowrap;
 }
 
+.od-detail-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    white-space: nowrap;
+}
+
 .od-btn {
     display: inline-flex;
     justify-content: center;
@@ -390,6 +398,12 @@
 .od-btn-red {
     background: #b6382e;
     color: white;
+}
+
+.od-btn-gold {
+    background: #f2e8d3;
+    color: var(--maroon-dark);
+    border-color: #e0cb96;
 }
 
 .od-empty {
@@ -800,6 +814,7 @@
 
                 <p class="od-muted">
                     Daftar pesanan pelanggan dan status pemesanannya.
+                    Klik <b>Export PDF</b> pada tiap baris untuk mengunduh rekap job per pesanan.
                 </p>
 
                 <div class="od-table-wrap">
@@ -813,7 +828,7 @@
                                 <th>Total</th>
                                 <th style="text-align:center;">Status</th>
                                 <th>Aksi</th>
-                                <th style="text-align:center;">Detail</th>
+                                <th style="text-align:center;">Detail &amp; Laporan</th>
                             </tr>
                         </thead>
 
@@ -897,11 +912,20 @@
                                 </td>
 
                                 <td style="text-align:center;">
-                                    <button type="button"
-                                        class="od-btn od-btn-maroon"
-                                        onclick="openDetailModal('detail-{{ $o->id }}', '{{ route('owner.pesanan.show', $o) }}')">
-                                        Lihat Detail
-                                    </button>
+                                    <div class="od-detail-actions">
+                                        <button type="button"
+                                            class="od-btn od-btn-maroon"
+                                            onclick="openDetailModal('detail-{{ $o->id }}', '{{ route('owner.pesanan.show', $o) }}', '{{ route('owner.pesanan.pdf', $o) }}')">
+                                            Lihat Detail
+                                        </button>
+
+                                        <a href="{{ route('owner.pesanan.pdf', $o) }}"
+                                           target="_blank"
+                                           rel="noopener"
+                                           class="od-btn od-btn-gold">
+                                            Export PDF
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
 
@@ -1103,6 +1127,11 @@
         </div>
         <div class="modal-body" id="detailModalContent"></div>
         <div class="modal-footer">
+            <a id="detailPdfLink" class="btn-modal-close"
+               href="#" target="_blank" rel="noopener"
+               style="background:#f2e8d3;color:#4a1219;border:1px solid #e0cb96;">
+                Export PDF
+            </a>
             <a id="detailManageLink" class="btn-modal-close"
                href="#" style="background:#4a1219;color:white;">
                 Buka Pengelolaan Pesanan
@@ -1387,7 +1416,7 @@ async function refreshCurrentRentalModal() {
     }
 }
 
-function openDetailModal(templateId, manageUrl) {
+function openDetailModal(templateId, manageUrl, pdfUrl) {
     const template = document.getElementById(templateId);
     const content = document.getElementById('detailModalContent');
 
@@ -1399,6 +1428,12 @@ function openDetailModal(templateId, manageUrl) {
 
     if (manageLink) {
         manageLink.href = manageUrl || '#';
+    }
+
+    const pdfLink = document.getElementById('detailPdfLink');
+
+    if (pdfLink) {
+        pdfLink.href = pdfUrl || '#';
     }
 
     openOwnerModal('detailModal');

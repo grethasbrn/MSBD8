@@ -48,6 +48,13 @@
 .od-muted{color:var(--muted);font-size:13px;line-height:1.7;margin:6px 0 0}
 .od-count{background:#f7efd9;color:#896a20;padding:8px 13px;border-radius:30px;font-size:12px;font-weight:bold}
 
+/* EXPORT PDF */
+.export-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:18px}
+.export-form .field{flex:0 1 260px;min-width:200px}
+.export-form label{display:block;font-size:13px;font-weight:bold;color:#493b37;margin:0 0 6px}
+.export-form select{width:100%;padding:11px 13px;border:1px solid #d9cdb6;border-radius:9px;background:#fff;font:inherit;font-size:14px;color:var(--text)}
+.export-form select:focus{outline:none;border-color:var(--maroon);box-shadow:0 0 0 3px rgba(104,29,37,.10)}
+
 /* RINCIAN */
 .type-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:13px;margin-top:18px}
 .type-item{background:#fcf9f2;border:1px solid #eee8dc;border-radius:12px;padding:16px}
@@ -189,6 +196,29 @@
                     <strong class="od-stat-value">Rp {{ number_format($saldoBersih, 0, ',', '.') }}</strong>
                     <span class="od-stat-note">Pemasukan terverifikasi dikurangi honorarium</span>
                 </article>
+            </section>
+
+            {{-- EXPORT PDF --}}
+            <section class="od-panel">
+                <div class="od-panel-heading">
+                    <h2>Export Laporan PDF</h2>
+                </div>
+                <p class="od-muted">
+                    Unduh laporan keuangan satu bulan penuh dalam format PDF.
+                    Untuk rekap per pesanan, buka detail pesanan lalu klik tombol <b>Export PDF</b>.
+                </p>
+
+                <form method="GET" action="{{ route('owner.laporan.bulanan.pdf') }}" target="_blank" class="export-form">
+                    <div class="field">
+                        <label for="bulan">Pilih bulan</label>
+                        <select name="bulan" id="bulan">
+                            @foreach($daftarBulan as $nilai => $label)
+                                <option value="{{ $nilai }}" {{ $nilai === $bulanIni ? 'selected' : '' }}>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button type="submit" class="od-btn od-btn-maroon" style="padding:12px 18px;">Export PDF Bulanan</button>
+                </form>
             </section>
 
             {{-- RINCIAN PEMASUKAN --}}

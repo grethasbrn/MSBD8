@@ -159,7 +159,10 @@
                         {{ $a->event_time ? substr((string) $a->event_time, 0, 5) : '' }}
                     </span>
                     <span>{{ $a->event_location }}</span>
-                    <a class="link-action" href="{{ route('korlap.acara.show', $a) }}">Atur Pembagian Tugas →</a>
+                    <div style="display:flex;gap:22px;flex-wrap:wrap">
+                        <a class="link-action" href="{{ route('korlap.acara.show', $a) }}">Atur Pembagian Tugas →</a>
+                        <a class="link-action" href="{{ route('korlap.acara.pdf', $a) }}" target="_blank">Laporan Acara (PDF) ↗</a>
+                    </div>
                 </section>
             @empty
                 <section class="card">
