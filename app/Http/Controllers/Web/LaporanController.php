@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Support\Facades\DB;
 use App\Models\Honorarium;
 use App\Models\Order;
 use App\Models\Payment;
@@ -30,60 +31,77 @@ class LaporanController extends Controller
     ========================================================= */
 
     public function index()
-    {
-        $totalPesanan = Order::count();
+{
+    $totalPesanan = Order::count();
 
-        $totalPemasukan = Payment::where('status', 'verified')
-            ->sum('amount');
+    // Hanya pembayaran verified dari pesanan yang tidak dibatalkan.
+    $pembayaranTerverifikasi = Payment::where('status', 'verified')
+        ->whereHas('order', function ($query) {
+            $query->where('status', '<>', 'cancelled');
+        });
 
-        $totalHonorarium = Honorarium::sum('amount');
+    // Pendapatan acara: DP dan pelunasan acara.
+    $totalPendapatanAcara = (clone $pembayaranTerverifikasi)
+        ->whereIn('type', ['dp', 'pelunasan'])
+        ->sum('amount');
 
-        $saldoBersih = $totalPemasukan - $totalHonorarium;
+    // Pendapatan rental: DP dan pelunasan rental.
+    $totalPendapatanRental = (clone $pembayaranTerverifikasi)
+        ->whereIn('type', ['rental_dp', 'rental_pelunasan'])
+        ->sum('amount');
 
-        $pemasukanPerJenis = Payment::where('status', 'verified')
-            ->selectRaw('type, SUM(amount) as total, COUNT(*) as jumlah')
-            ->groupBy('type')
-            ->orderBy('type')
-            ->get();
+    $totalPemasukan = $totalPendapatanAcara + $totalPendapatanRental;
 
-        $statusPembayaran = Payment::selectRaw('status, COUNT(*) as jumlah')
-            ->groupBy('status')
-            ->orderBy('status')
-            ->get();
+    $totalHonorarium = Honorarium::sum('amount');
 
-        $pembayaranTerbaru = Payment::with([
-            'order.customer',
-            'order.package',
-        ])
-            ->orderByDesc('created_at')
-            ->limit(20)
-            ->get();
+    $saldoBersih = $totalPemasukan - $totalHonorarium;
 
-        $honorariumTerbaru = Honorarium::with([
-            'assignment.user',
-            'assignment.order.customer',
-            'assignment.order.package',
-        ])
-            ->orderByDesc('paid_at')
-            ->limit(20)
-            ->get();
+    $pemasukanPerJenis = (clone $pembayaranTerverifikasi)
+        ->selectRaw('type, SUM(amount) as total, COUNT(*) as jumlah')
+        ->groupBy('type')
+        ->orderBy('type')
+        ->get();
 
-        $daftarBulan = $this->daftarBulan(12);
-        $bulanIni    = now()->format('Y-m');
+    $statusPembayaran = Payment::selectRaw('status, COUNT(*) as jumlah')
+        ->groupBy('status')
+        ->orderBy('status')
+        ->get();
 
-        return view('dashboard.laporan', compact(
-            'totalPesanan',
-            'totalPemasukan',
-            'totalHonorarium',
-            'saldoBersih',
-            'pemasukanPerJenis',
-            'statusPembayaran',
-            'pembayaranTerbaru',
-            'honorariumTerbaru',
-            'daftarBulan',
-            'bulanIni'
-        ));
-    }
+    $pembayaranTerbaru = Payment::with([
+        'order.customer',
+        'order.package',
+    ])
+        ->orderByDesc('created_at')
+        ->limit(20)
+        ->get();
+
+    $honorariumTerbaru = Honorarium::with([
+        'assignment.user',
+        'assignment.order.customer',
+        'assignment.order.package',
+    ])
+        ->orderByDesc('paid_at')
+        ->limit(20)
+        ->get();
+
+    $daftarBulan = $this->daftarBulan(12);
+    $bulanIni = now()->format('Y-m');
+
+    return view('dashboard.laporan', compact(
+        'totalPesanan',
+        'totalPendapatanAcara',
+        'totalPendapatanRental',
+        'totalPemasukan',
+        'totalHonorarium',
+        'saldoBersih',
+        'pemasukanPerJenis',
+        'statusPembayaran',
+        'pembayaranTerbaru',
+        'honorariumTerbaru',
+        'daftarBulan',
+        'bulanIni'
+    ));
+}
 
     /* =========================================================
        EXPORT PDF: REKAP JOB PER PESANAN
