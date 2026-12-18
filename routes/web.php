@@ -193,6 +193,14 @@ Route::middleware(EnsureWebRole::class . ':owner')
         Route::get('/laporan', [LaporanController::class, 'index'])
             ->name('laporan.index');
 
+        // Export PDF laporan bulanan, contoh: /owner/laporan/bulanan/pdf?bulan=2026-12
+        Route::get('/laporan/bulanan/pdf', [LaporanController::class, 'exportBulanan'])
+            ->name('laporan.bulanan.pdf');
+
+        // Export PDF rekap job per pesanan
+        Route::get('/pesanan/{order}/pdf', [LaporanController::class, 'exportPesanan'])
+            ->name('pesanan.pdf');
+
 
         /* ================= PEMBAYARAN ================= */
 
@@ -237,6 +245,10 @@ Route::middleware(EnsureWebRole::class . ':korlap')
 
         Route::get('/acara/{order}', [DashboardController::class, 'detailKorlap'])
             ->name('acara.show');
+
+        // Laporan acara (PDF) per acara untuk Korlap
+        Route::get('/acara/{order}/pdf', [LaporanController::class, 'exportPesananKorlap'])
+            ->name('acara.pdf');
 
         Route::post('/acara/{order}/tim', [DashboardController::class, 'tugaskanTim'])
             ->name('tim.tugaskan');
