@@ -31,7 +31,7 @@
 .od-heading-label{display:inline-flex;align-items:center;gap:7px;color:var(--maroon);background:#f2e8d3;border:1px solid #e8d9b9;padding:10px 15px;border-radius:9px;font-size:12px;font-weight:bold;white-space:nowrap}
 
 /* KARTU RINGKASAN */
-.od-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:8px}
+.od-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin-bottom:8px}
 .od-stat{background:#fff;border:1px solid var(--border);border-top:4px solid var(--maroon);border-radius:13px;padding:20px 18px;box-shadow:0 4px 14px rgba(74,18,21,.045);min-width:0;transition:.25s}
 .od-stat:hover{transform:translateY(-3px);box-shadow:0 9px 22px rgba(74,18,21,.10)}
 .od-stat:nth-child(2){border-top-color:var(--gold)}
@@ -86,7 +86,27 @@
 .od-btn-maroon{background:var(--maroon);color:#fff}
 .od-btn-outline{background:#fff;color:var(--maroon)}
 
-@media(max-width:1100px){.od-content{padding:25px 20px}.od-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1250px){
+    .od-content{padding:25px 20px}
+    .od-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:750px){
+    .od-topbar{padding:0 15px}
+    .od-sidebar{width:75px;padding:20px 9px}
+    .od-menu-title{display:none}
+    .od-menu a{justify-content:center;padding:15px 5px;font-size:0}
+    .od-menu-icon{font-size:19px}
+    .od-content{padding:20px 13px}
+    .od-page-heading h1{font-size:25px}
+    .od-heading-label{display:none}
+    .od-panel{padding:17px}
+    .od-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:480px){
+    .od-top-right span{display:none}
+    .od-brand strong{font-size:15px}
+    .od-stats{grid-template-columns:1fr}
+}
 @media(max-width:750px){
  .od-topbar{padding:0 15px}.od-sidebar{width:75px;padding:20px 9px}.od-menu-title{display:none}
  .od-menu a{justify-content:center;padding:15px 5px;font-size:0}.od-menu-icon{font-size:19px}
@@ -172,31 +192,47 @@
             </div>
 
             {{-- RINGKASAN --}}
-            <section class="od-stats">
-                <article class="od-stat">
-                    <span class="od-stat-label">Total Pesanan</span>
-                    <strong class="od-stat-value">{{ number_format($totalPesanan, 0, ',', '.') }}</strong>
-                    <span class="od-stat-note">Seluruh pesanan yang tercatat</span>
-                </article>
+<section class="od-stats">
+    <article class="od-stat">
+        <span class="od-stat-label">Total Pesanan</span>
+        <strong class="od-stat-value">
+            {{ number_format($totalPesanan, 0, ',', '.') }}
+        </strong>
+        <span class="od-stat-note">Seluruh pesanan yang tercatat</span>
+    </article>
 
-                <article class="od-stat">
-                    <span class="od-stat-label">Total Pemasukan Terverifikasi</span>
-                    <strong class="od-stat-value">Rp {{ number_format($totalPemasukan, 0, ',', '.') }}</strong>
-                    <span class="od-stat-note">Hanya pembayaran dengan status verified</span>
-                </article>
+    <article class="od-stat">
+        <span class="od-stat-label">Pendapatan Acara</span>
+        <strong class="od-stat-value">
+            Rp {{ number_format($totalPendapatanAcara, 0, ',', '.') }}
+        </strong>
+        <span class="od-stat-note">DP dan pelunasan acara terverifikasi</span>
+    </article>
 
-                <article class="od-stat">
-                    <span class="od-stat-label">Total Honorarium</span>
-                    <strong class="od-stat-value">Rp {{ number_format($totalHonorarium, 0, ',', '.') }}</strong>
-                    <span class="od-stat-note">Akumulasi honorarium yang tercatat</span>
-                </article>
+    <article class="od-stat">
+        <span class="od-stat-label">Pendapatan Rental</span>
+        <strong class="od-stat-value">
+            Rp {{ number_format($totalPendapatanRental, 0, ',', '.') }}
+        </strong>
+        <span class="od-stat-note">DP dan pelunasan rental terverifikasi</span>
+    </article>
 
-                <article class="od-stat">
-                    <span class="od-stat-label">Sisa Setelah Honorarium</span>
-                    <strong class="od-stat-value">Rp {{ number_format($saldoBersih, 0, ',', '.') }}</strong>
-                    <span class="od-stat-note">Pemasukan terverifikasi dikurangi honorarium</span>
-                </article>
-            </section>
+    <article class="od-stat">
+        <span class="od-stat-label">Total Honorarium</span>
+        <strong class="od-stat-value">
+            Rp {{ number_format($totalHonorarium, 0, ',', '.') }}
+        </strong>
+        <span class="od-stat-note">Total honorarium yang tercatat</span>
+    </article>
+
+    <article class="od-stat">
+        <span class="od-stat-label">Saldo Bersih</span>
+        <strong class="od-stat-value">
+            Rp {{ number_format($saldoBersih, 0, ',', '.') }}
+        </strong>
+        <span class="od-stat-note">Total pemasukan dikurangi honorarium</span>
+    </article>
+</section>
 
             {{-- EXPORT PDF --}}
             <section class="od-panel">
